@@ -1,0 +1,41 @@
+import { expect, test } from "vitest";
+import type { Field, Planting } from "./api";
+import { advance, DAY, fieldLook, formatGameTime, formatRemaining, growth, itemName } from "./game";
+
+const planting: Planting = { id: "p", crop: "carrot", status: "growing", startedAt: DAY, maturesAt: 3 * DAY };
+const field: Field = { id: "f", parcelId: "x", planting };
+
+test("現実の1時間でゲーム内の1日が進む", () => {
+  expect(advance({ seconds: DAY, rate: 24 }, 60 * 60 * 1000)).toBe(2 * DAY);
+});
+
+test("ゲーム内時間を日付と時刻で表す", () => {
+  expect(formatGameTime(0)).toBe("1日目 00:00");
+  expect(formatGameTime(DAY + 13 * 3600 + 5 * 60)).toBe("2日目 13:05");
+});
+
+test("成長の割合は0から1の範囲に収まる", () => {
+  expect(growth(planting, 0)).toBe(0);
+  expect(growth(planting, 2 * DAY)).toBe(0.5);
+  expect(growth(planting, 9 * DAY)).toBe(1);
+  expect(growth({ ...planting, startedAt: null, maturesAt: null }, DAY)).toBe(0);
+});
+
+test("残り時間を現実時間で表す", () => {
+  expect(formatRemaining(planting, DAY, 24)).toBe("あと約2時間");
+  expect(formatRemaining(planting, 3 * DAY - 24 * 90, 24)).toBe("あと約2分");
+  expect(formatRemaining(planting, 3 * DAY, 24)).toBe("収穫できます");
+});
+
+test("畑の見た目は成長に応じて変わる", () => {
+  expect(fieldLook(undefined, 0)).toBe("owned");
+  expect(fieldLook({ ...field, planting: null }, 0)).toBe("soil");
+  expect(fieldLook(field, DAY)).toBe("sprout");
+  expect(fieldLook(field, 2 * DAY)).toBe("growing");
+  expect(fieldLook(field, 3 * DAY)).toBe("mature");
+});
+
+test("品目を日本語で表す", () => {
+  expect(itemName("wheat")).toBe("小麦");
+  expect(itemName("wheat_seed")).toBe("小麦の種");
+});

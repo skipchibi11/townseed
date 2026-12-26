@@ -1,0 +1,54 @@
+package persistence
+
+import (
+	"context"
+	"errors"
+
+	"github.com/jackc/pgx/v5"
+
+	"github.com/townseed/townseed/services/land/internal/domain"
+)
+
+const parcelColumns = "id, x, y, terrain, starter, coalesce(owner_id, ''), version"
+
+func scanParcel(row pgx.CollectableRow) (p domain.Parcel, err error) {
+	err = row.Scan(&p.ID, &p.X, &p.Y, &p.Terrain, &p.Starter, &p.Owner, &p.Version)
+	return p, err
+}
+
+func (s *Store) ListParcels(ctx context.Context) ([]domain.Parcel, error) {
+	rows, err := s.pool.Query(ctx, "SELECT "+parcelColumns+" FROM parcels ORDER BY y, x")
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, scanParcel)
+}
+
+func (t transaction) HasStarterGrant(ctx context.Context, player domain.PlayerID) (exists bool, err error) {
+	err = t.tx.QueryRow(ctx, "SELECT EXISTS (SELECT 1 FROM starter_grants WHERE player_id = $1)", player).Scan(&exists)
+	return exists, err
+}
+
+func (t transaction) LockFreeStarterParcel(ctx context.Context) (domain.Parcel, error) {
+	// 川沿いの中央から順に埋め、街が一か所から広がるようにする
+	rows, err := t.tx.Query(ctx, "SELECT "+parcelColumns+` FROM parcels
+		WHERE starter AND owner_id IS NULL
+		ORDER BY (7 - x) + abs(y - 8), y, x
+		LIMIT 1 FOR UPDATE SKIP LOCKED`)
+	if err != nil {
+		return domain.Parcel{}, err
+	}
+	parcel, err := pgx.CollectExactlyOneRow(rows, scanParcel)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return domain.Parcel{}, domain.ErrNoParcelsLeft
+	}
+	return parcel, err
+}
+
+func (t transaction) SaveStarterGrant(ctx context.Context, parcel domain.Parcel) error {
+	if _, err := t.tx.Exec(ctx, "UPDATE parcels SET owner_id = $2, version = $3 WHERE id = $1", parcel.ID, parcel.Owner, parcel.Version); err != nil {
+		return err
+	}
+	_, err := t.tx.Exec(ctx, "INSERT INTO starter_grants (player_id, parcel_id) VALUES ($1, $2)", parcel.Owner, parcel.ID)
+	return err
+}

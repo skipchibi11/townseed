@@ -1,0 +1,53 @@
+:root {
+  color: #2f3a2c;
+  background: #f4f1e4;
+  font-family: system-ui, "Hiragino Sans", "Noto Sans JP", sans-serif;
+}
+
+body { margin: 0; }
+h1 { font-size: 1.25rem; margin: 0; }
+h2 { font-size: 1rem; margin: 0 0 0.5rem; }
+ul { list-style: none; margin: 0; padding: 0; }
+small { color: #5d6656; }
+
+button {
+  font: inherit;
+  color: #fff;
+  background: #3f6f35;
+  border: 0;
+  border-radius: 4px;
+  padding: 0.5rem 0.75rem;
+  cursor: pointer;
+}
+button:disabled { background: #8c9486; cursor: not-allowed; }
+:focus-visible { outline: 3px solid #d9822b; outline-offset: 2px; }
+
+.welcome { max-width: 22rem; margin: 15vh auto 0; padding: 1rem; }
+.welcome h1 { font-size: 2rem; }
+.welcome form, .welcome label { display: grid; gap: 0.5rem; }
+.welcome input { font: inherit; padding: 0.5rem; border: 1px solid #8c9486; border-radius: 4px; }
+[role="alert"] { color: #a3301c; }
+
+.town {
+  display: grid;
+  grid-template: auto minmax(0, 1fr) / minmax(0, 1fr) 18rem;
+  height: 100dvh;
+}
+.town header {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+  padding: 0.5rem 1rem;
+  background: #fffdf5;
+}
+.town header > * { white-space: nowrap; }
+.town .player { margin-left: auto; overflow: hidden; text-overflow: ellipsis; }
+.town aside { padding: 1rem; overflow-y: auto; display: grid; gap: 1.5rem; align-content: start; }
+.town li { display: flex; justify-content: space-between; align-items: center; gap: 0.5rem; padding: 0.25rem 0; }
+.town progress { width: 100%; margin-bottom: 0.5rem; accent-color: #3f6f35; }
+.map { overflow: hidden; min-height: 0; }
+
+@media (max-width: 700px) {
+  .town { grid-template: auto 45dvh minmax(0, 1fr) / minmax(0, 1fr); }
+}

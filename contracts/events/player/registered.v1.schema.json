@@ -1,0 +1,60 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "player.registered.v1",
+  "description": "新しいプレイヤーが登録した",
+  "type": "object",
+  "required": [
+    "eventId",
+    "eventType",
+    "occurredAt",
+    "aggregateId",
+    "correlationId",
+    "data"
+  ],
+  "properties": {
+    "eventId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "eventType": {
+      "const": "player.registered.v1"
+    },
+    "occurredAt": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "aggregateId": {
+      "type": "string"
+    },
+    "correlationId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "data": {
+      "type": "object",
+      "required": [
+        "playerId"
+      ],
+      "properties": {
+        "playerId": {
+          "type": "string",
+          "description": "プレイヤーID",
+          "minLength": 1,
+          "maxLength": 128
+        }
+      }
+    }
+  },
+  "examples": [
+    {
+      "eventId": "0199f6c2-0000-7000-8000-00000000000a",
+      "eventType": "player.registered.v1",
+      "occurredAt": "2026-12-26T13:00:00Z",
+      "aggregateId": "alice",
+      "correlationId": "0199f6c2-0000-7000-8000-00000000000b",
+      "data": {
+        "playerId": "alice"
+      }
+    }
+  ]
+}

@@ -1,0 +1,112 @@
+openapi: 3.1.0
+info:
+  title: Townseed Player API
+  version: 1.0.0
+  description: プレイヤーの登録とプロフィール。
+servers:
+  - url: http://127.0.0.1:8082
+    description: ローカル環境
+security:
+  - player: []
+paths:
+  /v1/players/me:
+    get:
+      operationId: getMe
+      summary: 自分のプロフィール
+      responses:
+        "200":
+          description: 登録済み
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Player" }
+        # unauthenticated
+        "401": { $ref: "#/components/responses/Error" }
+        # not_registered
+        "404": { $ref: "#/components/responses/Error" }
+  /v1/players:
+    post:
+      operationId: registerPlayer
+      summary: 自分を登録する。登録済みなら最初の内容を200で返す
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [displayName]
+              properties:
+                displayName: { type: string, description: 前後の空白を除いて1〜20文字 }
+      responses:
+        "201":
+          description: 登録した
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Player" }
+        "200":
+          description: 登録済み
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Player" }
+        # invalid_request
+        "400": { $ref: "#/components/responses/Error" }
+        # unauthenticated
+        "401": { $ref: "#/components/responses/Error" }
+        # town_full
+        "409": { $ref: "#/components/responses/Error" }
+        # invalid_display_name
+        "422": { $ref: "#/components/responses/Error" }
+  /livez:
+    get:
+      operationId: getLiveness
+      summary: プロセスが応答できるか。依存先は確認しない
+      security: []
+      responses:
+        "200": { $ref: "#/components/responses/Health" }
+  /readyz:
+    get:
+      operationId: getReadiness
+      summary: データベースに到達でき、リクエストを処理できるか
+      security: []
+      responses:
+        "200": { $ref: "#/components/responses/Health" }
+        "503": { $ref: "#/components/responses/Health" }
+components:
+  securitySchemes:
+    player:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: 外部IdPが発行したトークン。subをプレイヤーIDとして扱う
+  responses:
+    Health:
+      description: 稼働状態
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [status]
+            properties:
+              status: { type: string, enum: [ok, unavailable] }
+    Error:
+      description: エラー
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+  schemas:
+    Error:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: object
+          required: [code, message]
+          properties:
+            code: { type: string, description: プログラムで判別するための値 }
+            message: { type: string, description: 画面に表示できる説明 }
+    Player:
+      type: object
+      required: [id, displayName]
+      properties:
+        id: { type: string }
+        displayName: { type: string }

@@ -1,0 +1,94 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "farm.crop_harvested.v1",
+  "description": "作物を収穫した",
+  "type": "object",
+  "required": [
+    "eventId",
+    "eventType",
+    "occurredAt",
+    "aggregateId",
+    "correlationId",
+    "data"
+  ],
+  "properties": {
+    "eventId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "eventType": {
+      "const": "farm.crop_harvested.v1"
+    },
+    "occurredAt": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "aggregateId": {
+      "type": "string"
+    },
+    "correlationId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "data": {
+      "type": "object",
+      "required": [
+        "plantingId",
+        "playerId",
+        "crop",
+        "produce",
+        "seeds"
+      ],
+      "properties": {
+        "plantingId": {
+          "type": "string",
+          "description": "栽培ID",
+          "format": "uuid"
+        },
+        "playerId": {
+          "type": "string",
+          "description": "プレイヤーID",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "crop": {
+          "type": "string",
+          "description": "作物のID",
+          "enum": [
+            "wheat",
+            "tomato",
+            "potato",
+            "carrot",
+            "strawberry"
+          ]
+        },
+        "produce": {
+          "type": "integer",
+          "description": "収穫物の数",
+          "minimum": 1
+        },
+        "seeds": {
+          "type": "integer",
+          "description": "得られた種の数",
+          "minimum": 1
+        }
+      }
+    }
+  },
+  "examples": [
+    {
+      "eventId": "0199f6c2-0000-7000-8000-00000000000a",
+      "eventType": "farm.crop_harvested.v1",
+      "occurredAt": "2026-12-26T13:00:00Z",
+      "aggregateId": "0199f6c2-0000-7000-8000-000000000003",
+      "correlationId": "0199f6c2-0000-7000-8000-00000000000b",
+      "data": {
+        "plantingId": "0199f6c2-0000-7000-8000-000000000002",
+        "playerId": "alice",
+        "crop": "wheat",
+        "produce": 9,
+        "seeds": 1
+      }
+    }
+  ]
+}

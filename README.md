@@ -1,0 +1,75 @@
+# Townseed
+
+> 小さな種から、ひとつの街へ。
+
+ユーザー同士の経済活動によって街が発展する、オンライン経済シミュレーションゲームです。マイクロサービス、DDD、イベント駆動アーキテクチャを実践的に学ぶことも目的としています。
+
+現在は **Phase 1（農園）** まで実装しています。登録すると区画と種が配られ、畑で作物を育てて収穫できます。通貨と取引はPhase 2で追加します。
+
+## 必要なもの
+
+- Docker（Compose v2以降）
+- Go 1.27以降
+- Node.js 22.12以降（[.nvmrc](.nvmrc) の版を推奨）
+- make
+
+## 起動
+
+```sh
+nvm use         # .nvmrc のNode.jsに切り替える
+make init       # .env の作成とWebの依存パッケージの導入（初回のみ）
+make up         # 4つのサービス、PostgreSQL、Pub/Sub Emulator、開発用IdP
+make web        # Webの開発サーバー
+```
+
+<http://localhost:5173> を開き、好きなログイン名（例: `alice`）を入れると始められます。パスワードはありません。
+
+ニンジンの収穫まで、現実の2時間かかります。早く試すには `.env` の `GAME_TIME_RATE` を `8640` にすると、ゲーム内の1日が10秒になります。速さを変えるとゲーム内時間が飛ぶため、`make reset` で開発用のデータを消してから `make up` を実行してください。
+
+| 対象 | URL | 変更する変数 |
+|---|---|---|
+| Web | http://localhost:5173 | |
+| Farm | http://127.0.0.1:8081/readyz | `FARM_PORT` |
+| Player | http://127.0.0.1:8082/readyz | `PLAYER_PORT` |
+| Land | http://127.0.0.1:8083/readyz | `LAND_PORT` |
+| Inventory | http://127.0.0.1:8084/readyz | `INVENTORY_PORT` |
+| 開発用IdP | http://127.0.0.1:8090/jwks | `DEVIDP_PORT` |
+| PostgreSQL | 127.0.0.1:5432 | `POSTGRES_PORT` |
+| Pub/Sub Emulator | http://127.0.0.1:8085 | `PUBSUB_PORT` |
+
+ポートが使用中の場合は `.env` の値を変えてください。停止は `make down` で、データは残ります。
+
+サービス用のデータベースとパスワードは `make up` が毎回そろえます。Pub/Sub Emulatorはデータを保存しないため、停止した瞬間に配信中だったイベントは失われます。更新後に `run make init` というエラーが出たら、`make init` で `.env` に新しい項目を加えてください。
+
+## テスト
+
+```sh
+make -j4 test              # 単体テスト、契約の検査、Webのビルド（Docker不要）
+make -j4 test-integration  # PostgreSQLとの結合テスト（先に make up）
+make test-e2e              # 専用の環境を起動し、登録から収穫までを確認
+```
+
+## 構成
+
+```text
+apps/web/            React + TypeScript + Vite
+services/            Goサービス（player、land、inventory、farm）
+tools/devidp/        開発用IdP（ローカル専用）
+tests/e2e/           全サービスを通したテスト
+contracts/           OpenAPIとイベントの契約
+infrastructure/      ローカル環境の初期化スクリプト
+docs/                設計ドキュメント
+```
+
+market、walletなどのサービスとTerraformのディレクトリは、実装するフェーズで追加します。
+
+## ドキュメント
+
+- [要件と未確定の仕様](docs/requirements.md)
+- [システム概要](docs/architecture/system-overview.md)
+- [コンテキストマップ](docs/architecture/context-map.md)
+- [データ所有権](docs/architecture/data-ownership.md)
+- [ユビキタス言語](docs/domain/ubiquitous-language.md)
+- [ドメインモデル](docs/domain/domain-model.md)
+- [ロードマップ](docs/roadmap.md)
+- [設計判断の記録（ADR）](docs/adr/)

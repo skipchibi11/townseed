@@ -1,0 +1,82 @@
+# コンテキストマップ
+
+矢印は情報の流れ（上流から下流）を表す。Phase 3以降の関係は見通しであり、着手時に見直す。
+
+## Phase 1〜2
+
+```mermaid
+flowchart LR
+    IdP["外部IdP"] -->|"JWT（各サービスで検証）"| Player
+    Player -->|player.registered| Land
+    Player -->|player.registered| Inventory
+    Player -->|player.registered| Wallet
+    Land -->|land.parcel_owner_changed| Farm
+    Farm <-->|"種の消費、収穫物の入庫"| Inventory
+    Market <-->|"引当、移転"| Inventory
+    Market <-->|"代金の確保、支払い"| Wallet
+    Land <-->|"土地代の支払い"| Wallet
+```
+
+## 将来像
+
+```mermaid
+flowchart LR
+    subgraph Trade["経済活動"]
+        Farm
+        Production
+        Inventory
+        Market
+        Wallet
+    end
+    subgraph Space["空間"]
+        Land
+        Building
+        Town
+    end
+    subgraph Residents["住民"]
+        Population
+        Consumption
+    end
+    subgraph Insight["環境と分析"]
+        World
+        Economy
+        News
+    end
+
+    Production <-->|"原材料、製品"| Inventory
+    Land -->|"所有権"| Building
+    Building -->|"建物"| Town
+    Building -->|"住宅供給"| Population
+    Building -->|"設備"| Production
+    Town -->|"公共施設、景観"| Population
+    Population -->|"人口、世帯数"| Consumption
+    Consumption -->|"購入"| Market
+    Consumption -->|"充足度"| Population
+    Market -->|"取引"| Economy
+    Economy -->|"物価"| Population
+    Economy -->|"経済活動"| Land
+    Town -->|"道路、施設"| Land
+    Population -->|"周辺人口"| Land
+    World -->|"季節、天候"| Farm
+    Economy --> News
+    Town --> News
+```
+
+## 関係の種類
+
+| 上流 → 下流 | 関係 | 境界で行う変換 |
+|---|---|---|
+| 外部IdP → 全サービス | 順応者 | JWTの利用者ID（`sub`）をPlayerIdとして扱う処理を、HTTPの入口に閉じ込める |
+| Player → Land、Inventory、Wallet | 公表された言語 | 登録の事実だけを通知し、付与する内容は受信側が決める |
+| Land → Farm | 公表された言語 | Farmは「所有者」を「耕作できるプレイヤー」に読み替える。将来の賃貸でもFarmの概念は変わらない |
+| Farm ↔ Inventory | 公表された言語 | Farmの「作物」をInventoryの「品目」に変換する |
+| Market → Inventory、Wallet | 顧客・供給者 | Marketが必要とする操作を、InventoryとWalletが汎用的な引当・確保として提供する |
+| 各コンテキスト → Economy、News | 公表された言語 | 受信専用とし、元のコンテキストに影響を与えない |
+
+## 境界の判断
+
+- **MarketとEconomy**: 商品ごとの市場価格（直近価格、期間平均）は取引を持つMarketが計算する。物価指数など複数の商品や業種にまたがる指標はEconomyが計算する。
+- **LandとBuilding**: Landは区画と権利、Buildingはその上の建物を持つ。Landの「建物」は建物IDの参照だけとする。
+- **BuildingとTown**: 建物の状態はBuilding、街区・道路・公共施設と街全体の見え方はTownが持つ。
+- **PopulationとConsumption**: 人数と満足度はPopulation、何をいくらで買うかはConsumptionが決める。
+- **店舗と畜産**: 担当するコンテキストが決まっていない（[未確定の仕様](../requirements.md#未確定の仕様)の11、14）。

@@ -1,0 +1,74 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "land.parcel_owner_changed.v1",
+  "description": "区画の所有者が変わった。versionは区画ごとに増え、古い通知を見分けるために使う",
+  "type": "object",
+  "required": [
+    "eventId",
+    "eventType",
+    "occurredAt",
+    "aggregateId",
+    "correlationId",
+    "data"
+  ],
+  "properties": {
+    "eventId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "eventType": {
+      "const": "land.parcel_owner_changed.v1"
+    },
+    "occurredAt": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "aggregateId": {
+      "type": "string"
+    },
+    "correlationId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "data": {
+      "type": "object",
+      "required": [
+        "parcelId",
+        "ownerId",
+        "version"
+      ],
+      "properties": {
+        "parcelId": {
+          "type": "string",
+          "description": "区画ID",
+          "format": "uuid"
+        },
+        "ownerId": {
+          "type": "string",
+          "description": "プレイヤーID",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "version": {
+          "type": "integer",
+          "description": "区画の版",
+          "minimum": 1
+        }
+      }
+    }
+  },
+  "examples": [
+    {
+      "eventId": "0199f6c2-0000-7000-8000-00000000000a",
+      "eventType": "land.parcel_owner_changed.v1",
+      "occurredAt": "2026-12-26T13:00:00Z",
+      "aggregateId": "0199f6c2-0000-7000-8000-000000000001",
+      "correlationId": "0199f6c2-0000-7000-8000-00000000000b",
+      "data": {
+        "parcelId": "0199f6c2-0000-7000-8000-000000000001",
+        "ownerId": "alice",
+        "version": 1
+      }
+    }
+  ]
+}

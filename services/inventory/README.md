@@ -1,0 +1,16 @@
+# Inventoryサービス
+
+在庫と入出庫の履歴を担当します。種の初期付与、種まき用の出庫、収穫物の入庫を、イベントを受けて行います。
+
+- API: [contracts/openapi/inventory.yaml](../../contracts/openapi/inventory.yaml)
+- イベント: [contracts/events](../../contracts/events/README.md)
+- 所有データ: [データ所有権](../../docs/architecture/data-ownership.md)
+
+マイグレーションは起動時に適用します。テストはリポジトリ直下で `make test-inventory` と `make integration-inventory` を実行します。
+
+| 環境変数 | 内容 |
+|---|---|
+| `DATABASE_URL` | 専用データベースの接続文字列 |
+| `PUBSUB_PROJECT` | Pub/Subのプロジェクト。ローカルでは `PUBSUB_EMULATOR_HOST` も指定する |
+| `AUTH_ISSUER`、`AUTH_AUDIENCE`、`AUTH_JWKS_URL` | JWTの発行者、対象者、公開鍵の取得先 |
+| `PORT` | 待ち受けポート。省略時は8080 |

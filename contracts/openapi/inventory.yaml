@@ -1,0 +1,77 @@
+openapi: 3.1.0
+info:
+  title: Townseed Inventory API
+  version: 1.0.0
+  description: 在庫。入出庫はイベントだけで行う。
+servers:
+  - url: http://127.0.0.1:8084
+    description: ローカル環境
+security:
+  - player: []
+paths:
+  /v1/stocks:
+    get:
+      operationId: listStocks
+      summary: 自分の在庫。0個の品目は含まない
+      responses:
+        "200":
+          description: 在庫の一覧
+          content:
+            application/json:
+              schema: { type: object, required: [stocks], properties: { stocks: { type: array, items: { $ref: "#/components/schemas/Stock" } } } }
+        # unauthenticated
+        "401": { $ref: "#/components/responses/Error" }
+  /livez:
+    get:
+      operationId: getLiveness
+      summary: プロセスが応答できるか。依存先は確認しない
+      security: []
+      responses:
+        "200": { $ref: "#/components/responses/Health" }
+  /readyz:
+    get:
+      operationId: getReadiness
+      summary: データベースに到達でき、リクエストを処理できるか
+      security: []
+      responses:
+        "200": { $ref: "#/components/responses/Health" }
+        "503": { $ref: "#/components/responses/Health" }
+components:
+  securitySchemes:
+    player:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: 外部IdPが発行したトークン。subをプレイヤーIDとして扱う
+  responses:
+    Health:
+      description: 稼働状態
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [status]
+            properties:
+              status: { type: string, enum: [ok, unavailable] }
+    Error:
+      description: エラー
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+  schemas:
+    Error:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: object
+          required: [code, message]
+          properties:
+            code: { type: string, description: プログラムで判別するための値 }
+            message: { type: string, description: 画面に表示できる説明 }
+    Stock:
+      type: object
+      required: [item, onHand]
+      properties:
+        item: { type: string, description: "作物のID、または <作物のID>_seed", examples: [wheat, wheat_seed] }
+        onHand: { type: integer, format: int64, minimum: 1 }

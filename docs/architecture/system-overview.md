@@ -1,0 +1,172 @@
+# システム概要
+
+## 全体構成
+
+Phase 2完了時点の目標構成。Phase 1の部分は実装済みで、MarketとWalletはまだない。
+
+```mermaid
+flowchart TB
+    Browser["Web<br/>React + Phaser"]
+    IdP["外部IdP"]
+    Route["パスによる振り分け<br/>ローカル: Vite proxy<br/>本番: ロードバランサ"]
+
+    Browser -->|ログイン| IdP
+    Browser -->|"REST + JWT"| Route
+
+    subgraph P1["Phase 1"]
+        Player
+        Land
+        Farm
+        Inventory
+    end
+    subgraph P2["Phase 2"]
+        Market
+        Wallet
+    end
+
+    Route --> P1
+    Route --> P2
+
+    Player --- PlayerDB[(player)]
+    Land --- LandDB[(land)]
+    Farm --- FarmDB[(farm)]
+    Inventory --- InventoryDB[(inventory)]
+    Market --- MarketDB[(market)]
+    Wallet --- WalletDB[(wallet)]
+
+    P1 <-->|イベント| PubSub{{"Pub/Sub"}}
+    P2 <-->|イベント| PubSub
+```
+
+BFFは設けず、画面が複数サービスの結果をまとめる。呼び出しが増えて問題になった時点で再検討する。
+
+## サービスの内部構造
+
+```mermaid
+flowchart LR
+    Presentation["presentation<br/>HTTP、認証"] --> Application["application<br/>ユースケース、トランザクション"]
+    Infrastructure["infrastructure<br/>PostgreSQL、Pub/Sub"] --> Application
+    Application --> Domain["domain<br/>集約、不変条件"]
+    Infrastructure --> Domain
+```
+
+ドメイン層は標準ライブラリだけに依存する。業務ルールのないサービスや処理に、形だけの層を作らない。
+
+## 通信の使い分け
+
+| 用途 | 方式 |
+|---|---|
+| 画面からの操作と参照 | REST |
+| 他サービスへの事実の通知、サービスをまたぐ処理 | Pub/Subのイベント |
+| サービス間の同期呼び出し | 原則使わない。最新の値が必要で、相手の停止時に失敗してよい場合だけ使う |
+
+イベントは少なくとも1回届く前提とし、送信側はOutbox、受信側は `eventId` による重複排除を使う（[ADR 0005](../adr/0005-outbox-and-saga.md)）。
+
+## 主要なシーケンス
+
+種まきと収穫は実装済み、市場での購入は設計案である。
+
+### 種まき（Phase 1）
+
+種はInventory、畑はFarmが所有するため、結果は非同期に確定する。
+
+```mermaid
+sequenceDiagram
+    actor P as プレイヤー
+    participant F as Farm
+    participant B as Pub/Sub
+    participant I as Inventory
+
+    P->>F: 種まき（Idempotency-Key）
+    F->>F: 区画の権利と空きを確認
+    F->>F: 栽培を「種の確保待ち」で保存 + Outbox
+    F-->>P: 202 Accepted
+    F->>B: farm.planting_requested
+    B->>I: 配信
+    alt 種がある
+        I->>I: 種を出庫 + Outbox
+        I->>B: inventory.seed_consumed
+        B->>F: 配信
+        F->>F: 「成長中」にして開始時刻を記録
+    else 種がない
+        I->>B: inventory.seed_rejected
+        B->>F: 配信
+        F->>F: 栽培を取り消し、畑を空ける
+    end
+```
+
+### 収穫（Phase 1）
+
+```mermaid
+sequenceDiagram
+    actor P as プレイヤー
+    participant F as Farm
+    participant B as Pub/Sub
+    participant I as Inventory
+
+    P->>F: 収穫
+    F->>F: ゲーム内時間から成熟を判定
+    F->>F: 「収穫済み」に変更 + Outbox（同一トランザクション）
+    F-->>P: 200 OK
+    F->>B: farm.crop_harvested
+    B->>I: 配信（重複の可能性あり）
+    I->>I: eventIdが未処理なら入庫
+```
+
+在庫への反映は少し遅れるため、画面では「まもなく在庫に入ります」と表示する。
+
+### 市場での購入（Phase 2）
+
+Marketが進行役となるSaga。売り手の商品は、出品時にInventoryで引当済みとする。
+
+```mermaid
+sequenceDiagram
+    actor P as 買い手
+    participant M as Market
+    participant W as Wallet
+    participant I as Inventory
+
+    P->>M: 購入（Idempotency-Key）
+    M->>M: 出品の残数を確保し、注文を作成
+    M-->>P: 202 Accepted
+    M->>W: 代金の確保を依頼
+    alt 残高不足
+        W-->>M: 確保失敗
+        M->>M: 残数を戻し、注文を取り消す
+    else 確保成功
+        W-->>M: 確保済み
+        M->>I: 引当済み商品の移転を依頼
+        alt 移転失敗
+            I-->>M: 移転失敗
+            M->>W: 確保の解除を依頼（補償）
+            W-->>M: 解除済み
+            M->>M: 残数を戻し、注文を取り消す
+        else 移転成功
+            I-->>M: 移転済み
+            M->>W: 確保した代金の支払いを依頼
+            W-->>M: 支払い済み
+            M->>M: 注文を完了
+        end
+    end
+```
+
+Market、Wallet、Inventory間の矢印はすべてPub/Sub経由である。商品の移転が後戻りしない境目となる。代金は確保済みなので、その後の支払いは取り消さずに成功するまで再試行する。応答がない場合も失敗とみなさず、同じIDで再送して結果を確かめる。
+
+## 時間
+
+作物の状態は定期更新せず、開始時刻と現在のゲーム内時間から計算する。このため、ログアウト中やサーバー停止中も成長が進む（[ADR 0003](../adr/0003-game-time.md)）。製造の完了や自動販売のように、誰も見ていなくても他サービスへ影響する処理は、Phase 3でスケジューラを設計する。
+
+## 技術選定
+
+| 技術 | 理由 |
+|---|---|
+| Go | 起動が速く、実行ファイルが小さいためCloud Runに向く。HTTPルーティング、ログ、テストは標準ライブラリで足りる |
+| PostgreSQL + pgx | トランザクション、CHECK制約、行ロックで残高と在庫を守れる |
+| Pub/Sub | 運用が軽く、Emulatorによりローカルで開発できる。重複配信があるため冪等性の学習にもなる |
+| React + Vite | フォームや一覧などのUIを担当する |
+| Phaser | マップの描画と入力を担当する。容量が大きいため、街の画面を開くときに読み込む |
+| Vitest | Viteの設定をそのまま使える |
+| go-oidc | JWTの検証と公開鍵の更新を自作しない |
+| goose | SQLのマイグレーションを実行ファイルに含め、起動時に適用する |
+
+ORM、HTTPフレームワーク、DIコンテナは使わない。

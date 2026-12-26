@@ -1,0 +1,39 @@
+#!/bin/bash
+# Pub/Sub Emulatorを起動し、トピックとサブスクリプションを作る。
+# Emulatorはデータを保存しないため、起動のたびに作り直す。
+set -euo pipefail
+
+api=http://127.0.0.1:8085
+project=projects/townseed-local
+
+gcloud beta emulators pubsub start --project=townseed-local --host-port=0.0.0.0:8085 &
+emulator=$!
+trap 'kill "$emulator"' TERM INT
+until curl -fsS "$api" >/dev/null 2>&1; do sleep 0.2; done
+
+topic() { curl -fsS -o /dev/null -X PUT "$api/v1/$project/topics/$1"; }
+
+# subscription <受信側>.<発行元>-events
+subscription() {
+  curl -fsS -o /dev/null -X PUT -H 'Content-Type: application/json' "$api/v1/$project/subscriptions/$1" -d "{
+    \"topic\": \"$project/topics/${1#*.}\",
+    \"ackDeadlineSeconds\": 30,
+    \"enableMessageOrdering\": true,
+    \"retryPolicy\": {\"minimumBackoff\": \"1s\", \"maximumBackoff\": \"60s\"},
+    \"deadLetterPolicy\": {\"deadLetterTopic\": \"$project/topics/dead-letter\", \"maxDeliveryAttempts\": 20}
+  }"
+}
+
+for name in player-events land-events inventory-events farm-events dead-letter; do topic "$name"; done
+
+subscription land.player-events
+subscription inventory.player-events
+subscription inventory.farm-events
+subscription farm.land-events
+subscription farm.inventory-events
+
+# 失敗し続けたイベントを調査するための受け皿。最後に作り、ヘルスチェックの目印にする
+curl -fsS -o /dev/null -X PUT -H 'Content-Type: application/json' \
+  "$api/v1/$project/subscriptions/dead-letter.inspect" -d "{\"topic\": \"$project/topics/dead-letter\"}"
+echo "topics and subscriptions are ready"
+wait "$emulator"

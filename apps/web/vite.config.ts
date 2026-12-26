@@ -1,0 +1,25 @@
+import react from "@vitejs/plugin-react";
+import { loadEnv } from "vite";
+import { defineConfig } from "vitest/config";
+
+const services = { farm: "8081", player: "8082", land: "8083", inventory: "8084", devidp: "8090" };
+
+export default defineConfig(({ mode }) => {
+  // ポートはリポジトリ直下の .env で変更できる
+  const env = loadEnv(mode, "../..", Object.keys(services).map((name) => `${name.toUpperCase()}_PORT`));
+  const proxy = Object.fromEntries(
+    Object.entries(services).map(([name, port]) => [
+      `/api/${name}`,
+      {
+        target: `http://127.0.0.1:${env[`${name.toUpperCase()}_PORT`] ?? port}`,
+        rewrite: (path: string) => path.slice(`/api/${name}`.length),
+      },
+    ]),
+  );
+  return {
+    plugins: [react()],
+    server: { proxy },
+    build: { chunkSizeWarningLimit: 1600 }, // Phaserは分割して遅延読み込みする
+    test: { environment: "happy-dom" },
+  };
+});

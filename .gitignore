@@ -1,0 +1,9 @@
+.env
+node_modules/
+dist/
+coverage/
+*.tsbuildinfo
+*.out
+.DS_Store
+.terraform/
+*.tfstate*

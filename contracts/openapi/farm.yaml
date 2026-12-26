@@ -1,0 +1,208 @@
+openapi: 3.1.0
+info:
+  title: Townseed Farm API
+  version: 1.0.0
+  description: 畑の作成、種まき、収穫。時刻はゲーム内の起点からの秒数で表す。
+servers:
+  - url: http://127.0.0.1:8081
+    description: ローカル環境
+security:
+  - player: []
+paths:
+  /v1/crops:
+    get:
+      operationId: listCrops
+      summary: 栽培できる作物
+      responses:
+        "200":
+          description: 作物の一覧
+          content:
+            application/json:
+              schema: { type: object, required: [crops], properties: { crops: { type: array, items: { $ref: "#/components/schemas/Crop" } } } }
+        # unauthenticated
+        "401": { $ref: "#/components/responses/Error" }
+  /v1/fields:
+    get:
+      operationId: listFields
+      summary: 自分の畑と現在のゲーム内時間
+      responses:
+        "200":
+          description: 畑の一覧
+          content:
+            application/json:
+              schema: 
+                type: object
+                required: [gameTime, fields]
+                properties:
+                  gameTime: { $ref: "#/components/schemas/GameTime" }
+                  fields: { type: array, items: { $ref: "#/components/schemas/Field" } }
+        # unauthenticated
+        "401": { $ref: "#/components/responses/Error" }
+    post:
+      operationId: createField
+      summary: 自分の区画に畑を作る。すでにあれば200で返す
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [parcelId]
+              properties:
+                parcelId: { type: string, format: uuid }
+      responses:
+        "201":
+          description: 作成した
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Field" }
+        "200":
+          description: 作成済み
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Field" }
+        # invalid_request
+        "400": { $ref: "#/components/responses/Error" }
+        # unauthenticated
+        "401": { $ref: "#/components/responses/Error" }
+        # not_cultivator
+        "403": { $ref: "#/components/responses/Error" }
+        # parcel_not_found。付与の直後は届いていないことがある
+        "404": { $ref: "#/components/responses/Error" }
+  /v1/fields/{id}/plantings:
+    post:
+      operationId: requestPlanting
+      summary: 種まきを受け付ける。種の確保後に成長が始まり、種がなければ取り消される
+      parameters:
+        - { name: id, in: path, required: true, description: 畑のID, schema: { type: string, format: uuid } }
+        - { name: Idempotency-Key, in: header, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [crop]
+              properties:
+                crop: { $ref: "#/components/schemas/CropId" }
+      responses:
+        "202":
+          description: 受け付けた。同じキーの再送には最初の栽培を返す
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Planting" }
+        # invalid_request、idempotency_key_required
+        "400": { $ref: "#/components/responses/Error" }
+        # unauthenticated
+        "401": { $ref: "#/components/responses/Error" }
+        # not_cultivator
+        "403": { $ref: "#/components/responses/Error" }
+        # field_not_found
+        "404": { $ref: "#/components/responses/Error" }
+        # field_occupied
+        "409": { $ref: "#/components/responses/Error" }
+        # unknown_crop、idempotency_key_reused
+        "422": { $ref: "#/components/responses/Error" }
+  /v1/plantings/{id}/harvest:
+    post:
+      operationId: harvestPlanting
+      summary: 成熟した作物を収穫する。何度呼んでも収穫は1回だけ
+      parameters:
+        - { name: id, in: path, required: true, description: 栽培のID, schema: { type: string, format: uuid } }
+      responses:
+        "200":
+          description: 収穫した、または収穫済み
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Planting" }
+        # unauthenticated
+        "401": { $ref: "#/components/responses/Error" }
+        # not_cultivator
+        "403": { $ref: "#/components/responses/Error" }
+        # planting_not_found
+        "404": { $ref: "#/components/responses/Error" }
+        # not_mature
+        "409": { $ref: "#/components/responses/Error" }
+  /livez:
+    get:
+      operationId: getLiveness
+      summary: プロセスが応答できるか。依存先は確認しない
+      security: []
+      responses:
+        "200": { $ref: "#/components/responses/Health" }
+  /readyz:
+    get:
+      operationId: getReadiness
+      summary: データベースに到達でき、リクエストを処理できるか
+      security: []
+      responses:
+        "200": { $ref: "#/components/responses/Health" }
+        "503": { $ref: "#/components/responses/Health" }
+components:
+  securitySchemes:
+    player:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: 外部IdPが発行したトークン。subをプレイヤーIDとして扱う
+  responses:
+    Health:
+      description: 稼働状態
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [status]
+            properties:
+              status: { type: string, enum: [ok, unavailable] }
+    Error:
+      description: エラー
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+  schemas:
+    Error:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: object
+          required: [code, message]
+          properties:
+            code: { type: string, description: プログラムで判別するための値 }
+            message: { type: string, description: 画面に表示できる説明 }
+    CropId: { type: string, enum: [carrot, potato, tomato, wheat, strawberry] }
+    Crop:
+      type: object
+      required: [id, growthDays, produce, seeds]
+      properties:
+        id: { $ref: "#/components/schemas/CropId" }
+        growthDays: { type: integer, description: 成熟までのゲーム内日数 }
+        produce: { type: integer, description: 収穫物の数 }
+        seeds: { type: integer, description: 収穫時に得られる種の数 }
+    GameTime:
+      type: object
+      required: [seconds, rate]
+      properties:
+        seconds: { type: integer, format: int64 }
+        rate: { type: integer, format: int64, description: 現実の1秒で進むゲーム内の秒数 }
+    Field:
+      type: object
+      required: [id, parcelId, planting]
+      properties:
+        id: { type: string, format: uuid }
+        parcelId: { type: string, format: uuid }
+        planting:
+          description: 進行中の栽培
+          oneOf: [{ $ref: "#/components/schemas/Planting" }, { type: "null" }]
+    Planting:
+      type: object
+      required: [id, crop, status, startedAt, maturesAt]
+      properties:
+        id: { type: string, format: uuid }
+        crop: { $ref: "#/components/schemas/CropId" }
+        status: { type: string, enum: [awaiting_seed, growing, harvested, rejected] }
+        startedAt: { type: [integer, "null"], format: int64 }
+        maturesAt: { type: [integer, "null"], format: int64 }

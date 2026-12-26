@@ -1,0 +1,101 @@
+name: townseed
+
+x-auth: &auth
+  AUTH_ISSUER: http://devidp.local
+  AUTH_AUDIENCE: townseed
+
+x-service-environment: &service-environment
+  <<: *auth
+  AUTH_JWKS_URL: http://devidp:8080/jwks
+  PUBSUB_PROJECT: townseed-local
+  PUBSUB_EMULATOR_HOST: pubsub:8085
+
+x-service: &service
+  restart: on-failure
+  depends_on:
+    postgres:
+      condition: service_healthy
+    pubsub:
+      condition: service_healthy
+
+services:
+  postgres:
+    image: postgres:18-alpine
+    environment:
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?run make init}
+      PLAYER_DB_PASSWORD: ${PLAYER_DB_PASSWORD:?run make init}
+      LAND_DB_PASSWORD: ${LAND_DB_PASSWORD:?run make init}
+      INVENTORY_DB_PASSWORD: ${INVENTORY_DB_PASSWORD:?run make init}
+      FARM_DB_PASSWORD: ${FARM_DB_PASSWORD:?run make init}
+    ports:
+      - "127.0.0.1:${POSTGRES_PORT:-5432}:5432"
+    volumes:
+      - postgres-data:/var/lib/postgresql
+      - ./infrastructure/docker/postgres:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      # 初期化中の一時サーバーはTCPを待ち受けないため、TCPで確認する
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "postgres"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  pubsub:
+    image: gcr.io/google.com/cloudsdktool/google-cloud-cli:emulators
+    command: ["/start.sh"]
+    volumes:
+      - ./infrastructure/docker/pubsub/start.sh:/start.sh:ro
+    ports:
+      - "127.0.0.1:${PUBSUB_PORT:-8085}:8085"
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8085/v1/projects/townseed-local/subscriptions/dead-letter.inspect"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  # 外部IdPの代わり。誰にでもトークンを発行するため、ローカル以外で使わない
+  devidp:
+    build: ./tools/devidp
+    environment: *auth
+    ports:
+      - "127.0.0.1:${DEVIDP_PORT:-8090}:8080"
+
+  player:
+    <<: *service
+    build: ./services/player
+    environment:
+      <<: *service-environment
+      DATABASE_URL: postgres://player:${PLAYER_DB_PASSWORD:?run make init}@postgres:5432/player?sslmode=disable
+    ports:
+      - "127.0.0.1:${PLAYER_PORT:-8082}:8080"
+
+  land:
+    <<: *service
+    build: ./services/land
+    environment:
+      <<: *service-environment
+      DATABASE_URL: postgres://land:${LAND_DB_PASSWORD:?run make init}@postgres:5432/land?sslmode=disable
+    ports:
+      - "127.0.0.1:${LAND_PORT:-8083}:8080"
+
+  inventory:
+    <<: *service
+    build: ./services/inventory
+    environment:
+      <<: *service-environment
+      DATABASE_URL: postgres://inventory:${INVENTORY_DB_PASSWORD:?run make init}@postgres:5432/inventory?sslmode=disable
+    ports:
+      - "127.0.0.1:${INVENTORY_PORT:-8084}:8080"
+
+  farm:
+    <<: *service
+    build: ./services/farm
+    environment:
+      <<: *service-environment
+      DATABASE_URL: postgres://farm:${FARM_DB_PASSWORD:?run make init}@postgres:5432/farm?sslmode=disable
+      GAME_EPOCH: ${GAME_EPOCH:?run make init}
+      GAME_TIME_RATE: ${GAME_TIME_RATE:?run make init}
+    ports:
+      - "127.0.0.1:${FARM_PORT:-8081}:8080"
+
+volumes:
+  postgres-data:
