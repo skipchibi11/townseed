@@ -1,6 +1,6 @@
 # ドメインモデル
 
-Phase 1〜2の範囲を対象とする。Player、Parcel、Field、Stock、Account、Hold、LedgerEntry、ParcelPurchase、Reservation、Transferは実装済み。MarketはPhase 2の後の段階で、`use`（用途）は必要になった時点で実装する。
+Phase 1〜2の範囲を対象とする。Player、Parcel、Field、Stock、Account、Hold、LedgerEntry、ParcelPurchase、Reservation、Transfer、Listing、Orderは実装済み。`use`（用途）は必要になった時点で実装する。
 
 ## 集約
 
@@ -78,6 +78,7 @@ classDiagram
             ItemId item
             Money unitPrice
             int64 remaining
+            ListingStatus status
         }
         class Order {
             OrderId id
@@ -161,6 +162,21 @@ stateDiagram-v2
     Paying --> Completed: 代金を支払い
     Completed --> [*]
     Cancelled --> [*]: 区画を販売中に戻す
+```
+
+## 出品の状態
+
+```mermaid
+stateDiagram-v2
+    [*] --> Reserving: 出品を受け付け
+    Reserving --> Open: 在庫を引当
+    Reserving --> Rejected: 在庫不足
+    Open --> SoldOut: 残りが0で、進行中の注文もない
+    Open --> Withdrawing: 取り下げ
+    Withdrawing --> Withdrawn: 進行中の注文が終わり、引当を解除
+    SoldOut --> [*]
+    Withdrawn --> [*]
+    Rejected --> [*]
 ```
 
 ## 注文の状態

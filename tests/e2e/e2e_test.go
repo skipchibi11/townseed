@@ -22,6 +22,7 @@ const (
 	land      = "http://127.0.0.1:18083"
 	inventory = "http://127.0.0.1:18084"
 	wallet    = "http://127.0.0.1:18086"
+	market    = "http://127.0.0.1:18087"
 	pubsub    = "http://127.0.0.1:18085/v1/projects/townseed-local"
 	idp       = "http://127.0.0.1:18090"
 )
@@ -281,7 +282,7 @@ func TestParcelPurchase(t *testing.T) {
 	})
 }
 
-// 引当、一部の移転、解除を、重複配信を交えて確かめる。依頼するMarketはまだないため、Pub/Subへ直接送る。
+// 引当、一部の移転、解除を、重複配信を交えて確かめる。重複させるため、Pub/Subへ直接送る。
 func TestInventoryCommands(t *testing.T) {
 	t.Parallel()
 	seller, _ := setUp(t, "frank-"+uuid.New().String()[:8])
@@ -321,5 +322,96 @@ func TestInventoryCommands(t *testing.T) {
 	time.Sleep(time.Second)
 	if !seeds(seller, 2, 0)() || !seeds(buyer, 1, 0)() {
 		t.Fatal("seeds were moved more than once")
+	}
+}
+
+// 出品から購入、残高不足、移転失敗の補償、取り下げまでを、実際の全サービスで確かめる。
+func TestTrade(t *testing.T) {
+	t.Parallel()
+	seller, _ := setUp(t, "heidi-"+uuid.New().String()[:8])
+	buyer, _ := setUp(t, "ivan-"+uuid.New().String()[:8])
+	balance := func(token string) object {
+		_, body := request(t, token, "GET", wallet+"/v1/account", nil)
+		return body
+	}
+	for _, token := range []string{seller, buyer} {
+		eventually(t, "starter funds", func() bool { return balance(token)["balance"] == 1000.0 })
+	}
+	listingIs := func(id, status string, remaining float64) func() bool {
+		return func() bool {
+			for _, l := range expect(t, 200, seller, "GET", market+"/v1/listings/mine", nil)["listings"].([]any) {
+				if l := l.(object); l["id"] == id {
+					return l["status"] == status && l["remaining"] == remaining
+				}
+			}
+			return false
+		}
+	}
+	list := func(item string, price, quantity int) string {
+		t.Helper()
+		id := expect(t, 202, seller, "POST", market+"/v1/listings", object{"item": item, "unitPrice": price, "quantity": quantity},
+			"Idempotency-Key", uuid.New().String())["id"].(string)
+		eventually(t, "listing open", listingIs(id, "open", float64(quantity)))
+		return id
+	}
+	buy := func(listing string, quantity int, status string, reason any) {
+		t.Helper()
+		key := uuid.New().String()
+		var wg sync.WaitGroup
+		for range 5 {
+			wg.Go(func() {
+				if code, body := request(t, buyer, "POST", market+"/v1/listings/"+listing+"/orders", object{"quantity": quantity}, "Idempotency-Key", key); code != 202 {
+					t.Errorf("order = %d %v", code, body)
+				}
+			})
+		}
+		wg.Wait()
+		id := expect(t, 202, buyer, "POST", market+"/v1/listings/"+listing+"/orders", object{"quantity": quantity}, "Idempotency-Key", key)["id"].(string)
+		eventually(t, "order "+status, func() bool {
+			order := expect(t, 200, buyer, "GET", market+"/v1/orders/"+id, nil)
+			return order["status"] == status && order["cancelReason"] == reason
+		})
+	}
+
+	wheat := list("wheat_seed", 100, 3)
+	buy(wheat, 2, "completed", nil)
+	if a, b := balance(seller), balance(buyer); a["balance"] != 1200.0 || b["balance"] != 800.0 || b["held"] != 0.0 {
+		t.Fatalf("after the trade: seller %v, buyer %v", a, b)
+	}
+	if a, b := stocks(t, seller)["wheat_seed"], stocks(t, buyer)["wheat_seed"]; a != 1 || b != 5 {
+		t.Fatalf("seeds after the trade: seller %v, buyer %v", a, b)
+	}
+	expect(t, 202, seller, "POST", market+"/v1/listings/"+wheat+"/withdrawal", nil)
+	eventually(t, "listing withdrawn", listingIs(wheat, "withdrawn", 1))
+
+	tomato := list("tomato_seed", 801, 1)
+	buy(tomato, 1, "cancelled", "insufficient_funds")
+	eventually(t, "remaining restored", listingIs(tomato, "open", 1))
+
+	// 引当だけを先に解除し、商品の移転を失敗させる
+	carrot := list("carrot_seed", 100, 3)
+	event, _ := json.Marshal(object{
+		"eventId": uuid.New().String(), "eventType": "inventory.release_requested.v1", "occurredAt": time.Now().UTC(),
+		"aggregateId": carrot, "correlationId": uuid.New().String(), "data": object{"reservationId": carrot},
+	})
+	publish(t, "inventory-commands", carrot, event)
+	eventually(t, "reservation released", func() bool {
+		for _, s := range expect(t, 200, seller, "GET", inventory+"/v1/stocks", nil)["stocks"].([]any) {
+			if s := s.(object); s["item"] == "carrot_seed" {
+				return s["reserved"] == 0.0
+			}
+		}
+		return false
+	})
+	buy(carrot, 1, "cancelled", "goods_unavailable")
+	if b := balance(buyer); b["balance"] != 800.0 || b["held"] != 0.0 {
+		t.Fatalf("after compensation: %v", b)
+	}
+	found := false
+	for _, p := range expect(t, 200, buyer, "GET", market+"/v1/market-prices", nil)["marketPrices"].([]any) {
+		found = found || (p.(object)["item"] == "wheat_seed" && p.(object)["lastPrice"] == 100.0)
+	}
+	if !found {
+		t.Fatal("wheat_seed has no market price")
 	}
 }

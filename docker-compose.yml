@@ -28,6 +28,7 @@ services:
       INVENTORY_DB_PASSWORD: ${INVENTORY_DB_PASSWORD:?run make init}
       FARM_DB_PASSWORD: ${FARM_DB_PASSWORD:?run make init}
       WALLET_DB_PASSWORD: ${WALLET_DB_PASSWORD:?run make init}
+      MARKET_DB_PASSWORD: ${MARKET_DB_PASSWORD:?run make init}
     ports:
       - "127.0.0.1:${POSTGRES_PORT:-5432}:5432"
     volumes:
@@ -103,6 +104,16 @@ services:
       DATABASE_URL: postgres://wallet:${WALLET_DB_PASSWORD:?run make init}@postgres:5432/wallet?sslmode=disable
     ports:
       - "127.0.0.1:${WALLET_PORT:-8086}:8080"
+
+  market:
+    <<: *service
+    build: ./services/market
+    environment:
+      <<: *service-environment
+      DATABASE_URL: postgres://market:${MARKET_DB_PASSWORD:?run make init}@postgres:5432/market?sslmode=disable
+      GAME_TIME_RATE: ${GAME_TIME_RATE:?run make init}
+    ports:
+      - "127.0.0.1:${MARKET_PORT:-8087}:8080"
 
 volumes:
   postgres-data:

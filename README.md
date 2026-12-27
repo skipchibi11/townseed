@@ -4,7 +4,7 @@
 
 ユーザー同士の経済活動によって街が発展する、オンライン経済シミュレーションゲームです。マイクロサービス、DDD、イベント駆動アーキテクチャを実践的に学ぶことも目的としています。
 
-現在は **Phase 1（農園）** まで実装しています。登録すると区画と種が配られ、畑で作物を育てて収穫できます。Phase 2（取引）は途中で、通貨を扱うWalletサービスと、土地の購入のAPIまで実装しました。画面にはまだ表示されません。
+現在は **Phase 1（農園）** まで実装しています。登録すると区画と種が配られ、畑で作物を育てて収穫できます。Phase 2（取引）は途中で、通貨、土地の購入、市場での売買のAPIまで実装しました。画面にはまだ表示されません。
 
 ## 必要なもの
 
@@ -18,7 +18,7 @@
 ```sh
 nvm use         # .nvmrc のNode.jsに切り替える
 make init       # .env の作成とWebの依存パッケージの導入（初回のみ）
-make up         # 5つのサービス、PostgreSQL、Pub/Sub Emulator、開発用IdP
+make up         # 6つのサービス、PostgreSQL、Pub/Sub Emulator、開発用IdP
 make web        # Webの開発サーバー
 ```
 
@@ -34,6 +34,7 @@ make web        # Webの開発サーバー
 | Land | http://127.0.0.1:8083/readyz | `LAND_PORT` |
 | Inventory | http://127.0.0.1:8084/readyz | `INVENTORY_PORT` |
 | Wallet | http://127.0.0.1:8086/readyz | `WALLET_PORT` |
+| Market | http://127.0.0.1:8087/readyz | `MARKET_PORT` |
 | 開発用IdP | http://127.0.0.1:8090/jwks | `DEVIDP_PORT` |
 | PostgreSQL | 127.0.0.1:5432 | `POSTGRES_PORT` |
 | Pub/Sub Emulator | http://127.0.0.1:8085 | `PUBSUB_PORT` |
@@ -47,14 +48,14 @@ make web        # Webの開発サーバー
 ```sh
 make -j4 test              # 単体テスト、契約の検査、Webのビルド（Docker不要）
 make -j4 test-integration  # PostgreSQLとの結合テスト（先に make up）
-make test-e2e              # 専用の環境を起動し、登録から収穫、土地の購入までを確認
+make test-e2e              # 専用の環境を起動し、登録から収穫、売買までを確認
 ```
 
 ## 構成
 
 ```text
 apps/web/            React + TypeScript + Vite
-services/            Goサービス（player、land、inventory、farm、wallet）
+services/            Goサービス（player、land、inventory、farm、wallet、market）
 tools/devidp/        開発用IdP（ローカル専用）
 tests/e2e/           全サービスを通したテスト
 contracts/           OpenAPIとイベントの契約
@@ -62,7 +63,7 @@ infrastructure/      ローカル環境の初期化スクリプト
 docs/                設計ドキュメント
 ```
 
-marketなどのサービスとTerraformのディレクトリは、実装するフェーズで追加します。
+製造などのサービスとTerraformのディレクトリは、実装するフェーズで追加します。
 
 ## ドキュメント
 
