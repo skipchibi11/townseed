@@ -1,34 +1,24 @@
 import * as Phaser from "phaser";
-import type { CropId } from "./api";
-import type { TileLook } from "./game";
 import type { Tile } from "./TownMap";
+import { ART_H, type Dots, flowersOnly, paintArrow, paintMarker, paintTile, TILE_H, TILE_TOP, TILE_W, tileVariant } from "./tileArt";
 
-const HALF_W = 16;
-const HALF_H = 8;
-const TEXTURE_H = 32; // 上半分は作物を描くための余白
-
-const ground: Record<TileLook, number> = {
-  grass: 0x7fb35a,
-  water: 0x4a90c2,
-  owned: 0xb9d67a,
-  other: 0x9a9f6b,
-  soil: 0x8a5a3a,
-  sprout: 0x8a5a3a,
-  growing: 0x8a5a3a,
-  mature: 0x8a5a3a,
-};
-
-const cropColors: Record<CropId, number> = {
-  carrot: 0xf08a32,
-  potato: 0xd9b36a,
-  tomato: 0xe0452f,
-  wheat: 0xf2d04e,
-  strawberry: 0xe83a5f,
-};
+// ドットの大きさをそろえるため、等倍以上は整数倍だけにする。0.5は狭い画面で街全体を見るため
+const ZOOMS = [0.5, 1, 2, 3, 4, 6, 9];
+const INITIAL_ZOOM = ZOOMS.indexOf(3);
+const DRAG_THRESHOLD = 8;
+const WHEEL_STEP = 80;
 
 export class TownScene extends Phaser.Scene {
   private sprites = new Map<string, Phaser.GameObjects.Image>();
-  private marker!: Phaser.GameObjects.Image;
+  private marker!: Phaser.GameObjects.Container;
+  private arrow!: Phaser.GameObjects.Container;
+  private zoomIndex = INITIAL_ZOOM;
+  private center = { x: 0, y: TILE_H * 8 };
+  private area = new Phaser.Geom.Rectangle(0, TILE_H * 8, 0, 0);
+  private selected: string | null = null;
+  private pressed = false;
+  private dragged = false;
+  private wheel = 0;
   private readonly onSelect: (id: string) => void;
   private readonly onReady: (scene: TownScene) => void;
 
@@ -39,83 +29,118 @@ export class TownScene extends Phaser.Scene {
   }
 
   create() {
-    this.marker = this.add.image(0, 0, this.markerTexture()).setDepth(10_000).setVisible(false);
-    const fit = () => {
-      const { width, height } = this.scale;
-      // 16×16の街全体が収まる倍率にする
-      this.cameras.main.setZoom(Math.max(0.5, Math.min(width / (HALF_W * 34), height / (HALF_H * 36))));
-      this.cameras.main.centerOn(0, HALF_H * 15);
-    };
-    fit();
-    this.scale.on("resize", fit);
+    const corners = this.add.image(0, 0, this.texture("marker", TILE_W, ART_H, paintMarker)).setOrigin(0.5, TILE_TOP / ART_H);
+    const arrow = this.add.image(0, 0, this.texture("arrow", 10, 10, paintArrow));
+    this.arrow = this.add.container(0, 0, arrow);
+    this.marker = this.add.container(0, 0, [corners, this.arrow]).setDepth(10_000).setVisible(false);
+    if (!window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+      this.tweens.add({ targets: arrow, y: -4, duration: 500, ease: "Sine.easeInOut", yoyo: true, repeat: -1 });
+    }
+
+    this.input.on("pointerdown", () => {
+      this.pressed = true;
+      this.dragged = false;
+    });
+    this.input.on("pointermove", (pointer: Phaser.Input.Pointer) => this.drag(pointer));
+    this.input.on("wheel", (pointer: Phaser.Input.Pointer, _over: unknown, _dx: number, dy: number) => {
+      this.wheel += dy;
+      if (Math.abs(this.wheel) < WHEEL_STEP) return;
+      this.zoomBy(this.wheel < 0 ? 1 : -1, pointer);
+      this.wheel = 0;
+    });
+    this.scale.on("resize", this.applyCamera, this);
+    this.applyCamera();
     this.onReady(this);
   }
 
   show(tiles: Tile[], selected: string | null) {
     this.marker.setVisible(false);
+    const mine = tiles.find(({ look }) => look !== "grass" && look !== "water" && look !== "other");
     for (const tile of tiles) {
-      const x = (tile.x - tile.y) * HALF_W;
-      const y = (tile.x + tile.y) * HALF_H;
-      const texture = this.tileTexture(tile.look, tile.crop);
+      const x = (tile.x - tile.y) * (TILE_W / 2);
+      const y = (tile.x + tile.y) * (TILE_H / 2);
+      const texture = this.tileTexture(tile, mine);
       let sprite = this.sprites.get(tile.id);
       if (!sprite) {
-        sprite = this.add.image(x, y, texture).setDepth(tile.x + tile.y);
-        const diamond = new Phaser.Geom.Polygon([HALF_W, 16, HALF_W * 2, 24, HALF_W, 32, 0, 24]);
+        sprite = this.add.image(x, y, texture).setOrigin(0.5, TILE_TOP / ART_H).setDepth(tile.x + tile.y);
+        const middle = TILE_TOP + TILE_H / 2;
+        const diamond = new Phaser.Geom.Polygon([TILE_W / 2, TILE_TOP, TILE_W, middle, TILE_W / 2, TILE_TOP + TILE_H, 0, middle]);
         sprite.setInteractive({ hitArea: diamond, hitAreaCallback: Phaser.Geom.Polygon.Contains, useHandCursor: true });
-        sprite.on("pointerdown", () => this.onSelect(tile.id));
+        sprite.on("pointerup", () => {
+          if (this.pressed && !this.dragged) this.onSelect(tile.id);
+        });
         this.sprites.set(tile.id, sprite);
+        Phaser.Geom.Rectangle.MergeXY(this.area, x, y + TILE_H / 2);
       }
       sprite.setTexture(texture);
-      if (tile.id === selected) this.marker.setPosition(x, y).setVisible(true);
+      if (tile.id === selected) {
+        this.marker.setPosition(x, y).setVisible(true);
+        this.arrow.setY(tile.look === "grass" || tile.look === "other" ? -TILE_TOP + 4 : -14);
+      }
     }
+    if (selected !== this.selected && this.marker.visible) this.reveal(this.selected === null);
+    this.selected = selected;
   }
 
-  private tileTexture(look: TileLook, crop?: CropId): string {
-    const key = `${look}-${crop ?? ""}`;
+  /** 拡大率を1段階変える。focusがあれば、その位置を動かさずに拡大する。 */
+  zoomBy(step: 1 | -1, focus?: { x: number; y: number }) {
+    const before = ZOOMS[this.zoomIndex]!;
+    this.zoomIndex = Phaser.Math.Clamp(this.zoomIndex + step, 0, ZOOMS.length - 1);
+    const after = ZOOMS[this.zoomIndex]!;
+    if (focus) {
+      this.center.x += (focus.x - this.scale.width / 2) * (1 / before - 1 / after);
+      this.center.y += (focus.y - this.scale.height / 2) * (1 / before - 1 / after);
+    }
+    this.applyCamera();
+  }
+
+  private drag(pointer: Phaser.Input.Pointer) {
+    if (!pointer.isDown || !this.pressed) {
+      this.pressed = false;
+      return;
+    }
+    if (!this.dragged) {
+      if (pointer.getDistance() < DRAG_THRESHOLD) return;
+      this.dragged = true;
+    }
+    const zoom = ZOOMS[this.zoomIndex]!;
+    this.center.x -= (pointer.x - pointer.prevPosition.x) / zoom;
+    this.center.y -= (pointer.y - pointer.prevPosition.y) / zoom;
+    this.applyCamera();
+  }
+
+  /** 選択中のマスを画面の中央に置く。すでに見えていれば動かさない。 */
+  private reveal(always: boolean) {
+    const { x } = this.marker;
+    const y = this.marker.y + TILE_H / 2;
+    const zoom = ZOOMS[this.zoomIndex]!;
+    const visible =
+      Math.abs(x - this.center.x) * zoom < this.scale.width / 2 && Math.abs(y - this.center.y) * zoom < this.scale.height / 2;
+    if (visible && !always) return;
+    this.center = { x, y };
+    this.applyCamera();
+  }
+
+  private applyCamera() {
+    this.center.x = Phaser.Math.Clamp(this.center.x, this.area.left, this.area.right);
+    this.center.y = Phaser.Math.Clamp(this.center.y, this.area.top, this.area.bottom);
+    this.cameras.main.setZoom(ZOOMS[this.zoomIndex]!).centerOn(this.center.x, this.center.y);
+  }
+
+  private tileTexture({ x, y, look, crop }: Tile, mine: Tile | undefined): string {
+    let variant = tileVariant(x, y);
+    // 自分の畑が木に隠れないようにする
+    if (look === "grass" && mine && Math.abs(x - mine.x) <= 1 && Math.abs(y - mine.y) <= 1) variant = flowersOnly(variant);
+    return this.texture(`${look}-${crop ?? ""}-${variant}`, TILE_W, ART_H, (dots) => paintTile(dots, look, crop, variant));
+  }
+
+  private texture(key: string, width: number, height: number, paint: (dots: Dots) => void): string {
     if (this.textures.exists(key)) return key;
-    const g = this.make.graphics({}, false);
-    // 1段ずつ横線を積み、ピクセルの階段状のひし形にする
-    for (let row = 0; row < HALF_H * 2; row++) {
-      const half = row < HALF_H ? (row + 1) * 2 : (HALF_H * 2 - row) * 2;
-      g.fillStyle(ground[look]).fillRect(HALF_W - half, 16 + row, half * 2, 1);
-      g.fillStyle(0x000000, 0.18).fillRect(HALF_W - half, 16 + row, 2, 1).fillRect(HALF_W + half - 2, 16 + row, 2, 1);
-    }
-    if (look === "water") {
-      g.fillStyle(0xa8d8f0).fillRect(10, 22, 5, 1).fillRect(18, 26, 5, 1);
-    } else if (look === "grass" || look === "owned") {
-      g.fillStyle(0x4f7f3a).fillRect(11, 22, 1, 2).fillRect(20, 25, 1, 2).fillRect(15, 28, 1, 2);
-    } else if (look === "other") {
-      g.fillStyle(0xe8d8b0).fillRect(11, 17, 10, 7);
-      g.fillStyle(0xb5523b).fillRect(9, 13, 14, 4).fillRect(12, 11, 8, 2);
-      g.fillStyle(0x6b4630).fillRect(15, 20, 3, 4);
-    } else {
-      this.drawCrop(g, look, crop);
-    }
-    g.generateTexture(key, HALF_W * 2, TEXTURE_H);
-    g.destroy();
+    const canvas = this.textures.createCanvas(key, width, height);
+    if (!canvas) throw new Error(`テクスチャを作れません: ${key}`);
+    paint(canvas.context);
+    canvas.refresh();
     return key;
-  }
-
-  private drawCrop(g: Phaser.GameObjects.Graphics, look: TileLook, crop?: CropId) {
-    const spots = [[16, 20], [10, 23], [22, 23], [16, 26]] as const;
-    const height = { sprout: 2, growing: 5, mature: 8 }[look as "sprout" | "growing" | "mature"] ?? 0;
-    for (const [x, y] of spots) {
-      g.fillStyle(0x5f3b25).fillRect(x - 3, y, 6, 1);
-      if (height === 0) continue;
-      g.fillStyle(0x3f8f3a).fillRect(x, y - height, 1, height).fillRect(x - 1, y - Math.ceil(height / 2), 3, 1);
-      if (look === "mature" && crop) g.fillStyle(cropColors[crop]).fillRect(x - 1, y - height - 1, 3, 4);
-    }
-  }
-
-  private markerTexture(): string {
-    const g = this.make.graphics({}, false);
-    for (let row = 0; row < HALF_H * 2; row++) {
-      const half = row < HALF_H ? (row + 1) * 2 : (HALF_H * 2 - row) * 2;
-      g.fillStyle(0xffffff).fillRect(HALF_W - half, 16 + row, 2, 1).fillRect(HALF_W + half - 2, 16 + row, 2, 1);
-    }
-    g.generateTexture("marker", HALF_W * 2, TEXTURE_H);
-    g.destroy();
-    return "marker";
   }
 }
 
@@ -125,7 +150,7 @@ export function startTown(parent: HTMLElement, onSelect: (id: string) => void, o
     type: Phaser.AUTO,
     parent,
     pixelArt: true,
-    backgroundColor: "#cfe8ef",
+    backgroundColor: "#cfeef5",
     scale: { mode: Phaser.Scale.RESIZE },
     audio: { noAudio: true },
     banner: false,

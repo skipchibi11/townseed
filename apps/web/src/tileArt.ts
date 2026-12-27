@@ -1,0 +1,450 @@
+import type { CropId } from "./api";
+import type { TileLook } from "./game";
+
+// マスのドット絵。1ドットずつ塗るだけで、Phaserには依存しない。
+
+export const TILE_W = 64;
+export const TILE_H = 32;
+export const TILE_TOP = 44; // ひし形より上の、木や家を描くための余白
+const SIDE = 8; // 地面の厚み
+export const ART_H = TILE_TOP + TILE_H + SIDE;
+const CX = TILE_W / 2;
+
+/** 描画先。CanvasRenderingContext2Dのうち、使う機能だけを求める。 */
+export type Dots = { fillStyle: unknown; fillRect(x: number, y: number, w: number, h: number): void };
+
+const palette: Record<string, string> = {
+  d: "#2f6b3a", g: "#4f9a45", G: "#8ad163",
+  q: "#c25a1e", o: "#f58a34", O: "#ffbe70",
+  m: "#a92c3a", r: "#e8493f", R: "#ff9484",
+  u: "#b98328", y: "#f7cf4b", Y: "#fff0a0",
+  s: "#a37040", t: "#dcae6b", T: "#f5d9a4",
+  n: "#6e4a30", b: "#a8744a", B: "#d3a26c",
+  w: "#fffdf0", p: "#ffa6bf",
+};
+
+const sprout = [
+  ".dd...dd.",
+  "dGGd.dGGd",
+  ".dGGdGGd.",
+  "..ddgdd..",
+  "....g....",
+];
+
+const growing: Record<CropId, string[]> = {
+  carrot: [
+    "...d.d.d...",
+    "..dGdGdGd..",
+    ".dGgdGdgGd.",
+    "..dgGgGgd..",
+    "...dgggd...",
+    "....dgd....",
+  ],
+  potato: [
+    "...ddddd...",
+    "..dGGgGGd..",
+    ".dGgGGgGGd.",
+    "dGGgdGGdgGd",
+    "dgGGggGGggd",
+    ".ddggdggdd.",
+    "...ddddd...",
+  ],
+  tomato: [
+    ".....n.....",
+    "....dnd....",
+    "..ddGnGdd..",
+    ".dGGgngGGd.",
+    "..dyGnGyd..",
+    ".dGGgnGGgd.",
+    "..ddgnyGd..",
+    "....dndd...",
+    ".....n.....",
+  ],
+  wheat: [
+    "..G..G..G..",
+    ".GG.GG.GG..",
+    "..gG.gG.gG.",
+    "..g..g..g..",
+    ".Gg.Gg.Gg..",
+    "..gG.gG.gG.",
+    "..g..g..g..",
+    "..dd.d.dd..",
+  ],
+  strawberry: [
+    "...ddddd...",
+    ".ddGGgGGdd.",
+    "dGGgwwGgGGd",
+    "dgGGwygGwwd",
+    ".ddgGGggyd.",
+    "...ddddd...",
+  ],
+};
+
+const mature: Record<CropId, string[]> = {
+  carrot: [
+    "..d..d..d..",
+    ".dGddGddGd.",
+    "dGGgdGdgGGd",
+    ".dgGgGgGgd.",
+    "..ddgggdd..",
+    "..qqdgdqq..",
+    ".qOOoooooq.",
+    ".qOoooqqoq.",
+    ".qOoooooq..",
+    "..qqooooq..",
+    "...qoooq...",
+    "....qqq....",
+  ],
+  potato: [
+    "...dwwdd...",
+    "..dGwywGd..",
+    ".dGgGwGGww.",
+    "dGGgdGGgwyw",
+    "dgGGggGGgwd",
+    ".ddggdggdd.",
+    ".ssssdssss.",
+    "sTTttsTTtts",
+    "sTttssTtsts",
+    "sttttstttts",
+    ".ssss.ssss.",
+  ],
+  tomato: [
+    ".....n.....",
+    "...ddndd...",
+    "..dGGnGGd..",
+    ".mmmGngGGd.",
+    "mRRrmnGmmm.",
+    "mRrrmgmRRrm",
+    "mrrrmGmRrrm",
+    ".mmmmmmrrrm",
+    "..dmRRrmmm.",
+    "..dmRrrmd..",
+    "...mrrrm...",
+    "....mmm....",
+  ],
+  wheat: [
+    "..u...u...u..",
+    ".uYu.uYu.uYu.",
+    ".uYyuuYyuuYyu",
+    "uYyu.uYyu.yYu",
+    "uyYyuyYyuyYyu",
+    ".uyyu.yyuuyyu",
+    "..uu.uuu.uuu.",
+    "...y..y..y...",
+    "...y..y..y...",
+    "..uyuuyuuyu..",
+    "...y..y..y...",
+    "...u..u..u...",
+  ],
+  strawberry: [
+    "....ddddd....",
+    "..ddGGgGGdd..",
+    ".dGGwwGGgGGd.",
+    "dGgwyywGGggGd",
+    ".dGgwwgGdGgd.",
+    ".mdddmgmdddm.",
+    "mRrdrrmRrdrrm",
+    "mRYrrYmRYrrYm",
+    "mrrrrrmrrrrrm",
+    ".mrYrm.mrYrm.",
+    "..mmm...mmm..",
+  ],
+};
+
+const signpost = [
+  "nnnnnnnnnnn",
+  "nBBGBBBGBBn",
+  "nBGGGBGGGBn",
+  "nBBGGGGGBBn",
+  "nBBBBGBBBBn",
+  "nbbbbGbbbbn",
+  "nnnnnnnnnnn",
+  "....nbn....",
+  "....nbn....",
+  "....nbn....",
+];
+
+const duck = [
+  "...yyy....",
+  "..yYyny...",
+  "..yyyyoo..",
+  "yy.yyy....",
+  "yYyyyyyy..",
+  ".yyYYyyy..",
+  "..yyyyy...",
+];
+
+const roofs = [
+  ["#ff9c86", "#e8705c", "#a84848"],
+  ["#8fc4ea", "#5f98cf", "#3f6797"],
+  ["#ffc978", "#ee9f4c", "#b06a34"],
+  ["#c9a8e8", "#a27fcb", "#6d5494"],
+] as const;
+
+/** 座標から決まる0〜15の値。同じマスはいつも同じ絵になる。 */
+export function tileVariant(x: number, y: number): number {
+  let hash = Math.imul(x + 1, 0x9e3779b1) ^ Math.imul(y + 1, 0x85ebca6b);
+  hash = Math.imul(hash ^ (hash >>> 15), 0x2c1b3c6d);
+  return (hash ^ (hash >>> 13)) >>> 28;
+}
+
+/** 背の高い木を避け、花だけの草地にする。 */
+export function flowersOnly(variant: number): number {
+  return 6 + (variant % 4);
+}
+
+export function paintTile(c: Dots, look: TileLook, crop: CropId | undefined, variant: number) {
+  const water = look === "water";
+  ground(c, water);
+  if (water) return paintWater(c, variant);
+  if (look === "grass") return paintMeadow(c, variant);
+  if (look === "other") return paintHouse(c, variant);
+
+  fence(c);
+  if (look === "owned") {
+    stamp(c, signpost, CX, TILE_TOP + 20);
+    flower(c, 16, TILE_TOP + 17, "#ffffff");
+    flower(c, 47, TILE_TOP + 18, "#ffa6bf");
+    return;
+  }
+  soilBed(c);
+  if (look === "soil") return;
+  const art = look === "sprout" || !crop ? sprout : (look === "growing" ? growing : mature)[crop];
+  for (const [x, y] of [[32, 13], [19, 19], [45, 19], [32, 26]] as const) {
+    dot(c, "#6b4129", x - 6, TILE_TOP + y - 1, 12, 2);
+    stamp(c, art, x, TILE_TOP + y);
+  }
+}
+
+/** 選択中のマスを示す、ひし形の角の枠。 */
+export function paintMarker(c: Dots) {
+  for (let row = 0; row < TILE_H; row++) {
+    const half = halfWidth(row);
+    if (half < 48 / 2 && row < TILE_H / 2) continue; // 奥の角は家や木に重なるため描かない
+    if (half > 12 && half < 24) continue;
+    for (const x of [CX - half, CX + half - 5]) {
+      dot(c, "#7a4a2c", x, TILE_TOP + row, 5, 2);
+      dot(c, "#fff6c8", x + 1, TILE_TOP + row, 3, 1);
+    }
+  }
+}
+
+/** 選択中のマスの上に浮かぶ矢印。 */
+export function paintArrow(c: Dots) {
+  const arrow = ["..nnnnn..", "..nYYyn..", "..nYyyn..", "nnnYyynnn", "nYYyyyyun", ".nYyyyun.", "..nyyun..", "...nun...", "....n...."];
+  stamp(c, arrow, 5, 9);
+}
+
+function dot(c: Dots, color: string, x: number, y: number, w = 1, h = 1) {
+  c.fillStyle = color;
+  c.fillRect(x, y, w, h);
+}
+
+/** 文字で描いた絵を、下端の中央を基準に置く。 */
+function stamp(c: Dots, art: string[], x: number, bottom: number) {
+  const left = x - Math.floor(art[0]!.length / 2);
+  art.forEach((line, row) => {
+    [...line].forEach((char, column) => {
+      const color = palette[char];
+      if (color) dot(c, color, left + column, bottom - art.length + row);
+    });
+  });
+}
+
+/** ひし形の上からrow段目の、中心から端までの幅。 */
+function halfWidth(row: number): number {
+  return row < TILE_H / 2 ? (row + 1) * 2 : (TILE_H - row) * 2;
+}
+
+function ground(c: Dots, water: boolean) {
+  const [top, light, lip, left, right] = water
+    ? ["#6cc3e8", "#7ccdee", "#4fa6d3", "#4fa6d3", "#3d8dbd"]
+    : ["#93d16a", "#9cd873", "#66ad4e", "#b98256", "#94623f"];
+  for (let x = 0; x < TILE_W; x++) {
+    const distance = x < CX ? CX - x : x - CX + 1;
+    const y = TILE_TOP + TILE_H - Math.ceil(distance / 2) + 1;
+    dot(c, x < CX ? left : right, x, y, 1, SIDE - 1);
+    dot(c, lip, x, y, 1, x % 5 < 2 ? 4 : 3);
+  }
+  for (let row = 0; row < TILE_H; row++) {
+    const half = halfWidth(row);
+    dot(c, top, CX - half, TILE_TOP + row, half * 2);
+    // マスの境目がわかるよう、奥の縁を明るくする
+    if (row < TILE_H / 2) {
+      dot(c, light, CX - half, TILE_TOP + row, 4);
+      dot(c, light, CX + half - 4, TILE_TOP + row, 4);
+    } else {
+      dot(c, lip, CX - half, TILE_TOP + row, 2);
+      dot(c, lip, CX + half - 2, TILE_TOP + row, 2);
+    }
+  }
+}
+
+function paintWater(c: Dots, variant: number) {
+  // 川はy方向に流れるため、x方向の両側を岸にする
+  for (let row = 0; row < TILE_H / 2; row++) {
+    dot(c, "#f3dfa6", CX - halfWidth(row), TILE_TOP + row, 5);
+    dot(c, "#d9f3fb", CX - halfWidth(row) + 5, TILE_TOP + row, 2);
+    const front = row + TILE_H / 2;
+    dot(c, "#d9f3fb", CX + halfWidth(front) - 7, TILE_TOP + front, 2);
+    dot(c, "#f3dfa6", CX + halfWidth(front) - 5, TILE_TOP + front, 5);
+  }
+  for (const [x, y] of [[26, 9], [40, 14], [20, 19], [33, 25]] as const) {
+    dot(c, "#b9e8f8", x, TILE_TOP + y, 5);
+    dot(c, "#b9e8f8", x + 4, TILE_TOP + y + 1, 4);
+  }
+  if (variant % 4 === 0) {
+    stamp(c, duck, 32, TILE_TOP + 20);
+    dot(c, "#e6f8fd", 27, TILE_TOP + 20, 10);
+  } else if (variant % 4 === 1) {
+    dot(c, "#3f8f4c", 27, TILE_TOP + 17, 9, 4);
+    dot(c, "#6cc060", 28, TILE_TOP + 17, 7, 3);
+    dot(c, "#ffa6bf", 30, TILE_TOP + 15, 4, 3);
+    dot(c, "#fff0a0", 31, TILE_TOP + 15, 2);
+  }
+}
+
+function paintMeadow(c: Dots, variant: number) {
+  for (const [x, y] of [[22, 11], [43, 15], [14, 17], [36, 25]] as const) tuft(c, x, TILE_TOP + y);
+  if (variant < 3) {
+    tree(c, "#2f7a45", "#4ea556", "#86cf6b", variant === 0 ? "#e8493f" : undefined);
+  } else if (variant === 3) {
+    tree(c, "#c9688c", "#f596b4", "#ffc9d8");
+  } else if (variant < 6) {
+    disc(c, "#2f7a45", 27, TILE_TOP + 14, 6);
+    disc(c, "#2f7a45", 36, TILE_TOP + 15, 7);
+    disc(c, "#5fb45a", 27, TILE_TOP + 13, 5);
+    disc(c, "#5fb45a", 36, TILE_TOP + 14, 6);
+    disc(c, "#93d874", 35, TILE_TOP + 11, 2);
+    for (const [x, y] of [[25, 12], [32, 16], [39, 13]] as const) dot(c, "#ffa6bf", x, TILE_TOP + y, 2, 2);
+  } else if (variant < 10) {
+    const colors = ["#ffffff", "#ffa6bf", "#ffd95c"];
+    [[28, 9], [18, 15], [38, 19], [28, 23], [47, 16]].forEach(([x, y], i) => flower(c, x!, TILE_TOP + y!, colors[(i + variant) % 3]!));
+  } else if (variant === 10) {
+    disc(c, "#8a8f98", 32, TILE_TOP + 15, 6);
+    disc(c, "#b9bec4", 31, TILE_TOP + 14, 5);
+    disc(c, "#dfe3e4", 30, TILE_TOP + 12, 2);
+    flower(c, 41, TILE_TOP + 19, "#ffffff");
+  }
+}
+
+function paintHouse(c: Dots, variant: number) {
+  const base = TILE_TOP + 27;
+  for (let d = 0; d < 17; d++) {
+    const y = base - Math.floor(d / 2);
+    dot(c, "#6fb552", CX - 1 - d, y, 1, 2);
+    dot(c, "#6fb552", CX + d, y, 1, 2);
+    dot(c, "#fff3d6", CX - 1 - d, y - 14, 1, 14);
+    dot(c, "#e9cfa4", CX + d, y - 14, 1, 14);
+    dot(c, "#b48a62", CX - 1 - d, y - 2, 1, 2);
+    dot(c, "#94704f", CX + d, y - 2, 1, 2);
+  }
+  // 左の壁に窓、右の壁に扉
+  for (let i = 0; i < 7; i++) {
+    const y = base - 11 - Math.floor((5 + i) / 2);
+    dot(c, "#8a5a3a", CX - 6 - i, y, 1, 7);
+    if (i > 0 && i < 6 && i !== 3) dot(c, "#ffe48a", CX - 6 - i, y + 1, 1, 5);
+  }
+  for (let i = 0; i < 7; i++) {
+    const y = base - Math.floor((5 + i) / 2);
+    dot(c, "#6e4a30", CX + 5 + i, y - 10, 1, 10);
+    if (i > 0 && i < 6) dot(c, "#b5764a", CX + 5 + i, y - 9, 1, 9);
+  }
+  dot(c, "#ffd95c", CX + 10, base - 8);
+
+  dot(c, "#8f5b4c", CX + 8, base - 34, 6, 14);
+  dot(c, "#c98873", CX + 8, base - 34, 3, 14);
+  dot(c, "#fff3d6", CX + 7, base - 36, 8, 3);
+
+  const [light, mid, dark] = roofs[variant % roofs.length]!;
+  const reach = 21;
+  const front = base - 11;
+  const apex = front - 24;
+  for (let d = 0; d < reach; d++) {
+    const top = apex + Math.round(((front - reach / 2 - apex) * d) / reach);
+    const bottom = front - Math.floor(d / 2);
+    for (let y = top; y <= bottom; y++) {
+      const line = (y + Math.floor(d / 2) - apex) % 5 === 4 || y === bottom;
+      dot(c, line ? mid : light, CX - 1 - d, y);
+      dot(c, line ? dark : mid, CX + d, y);
+    }
+  }
+  flower(c, 12, TILE_TOP + 18, "#ffa6bf");
+  flower(c, 52, TILE_TOP + 18, "#ffd95c");
+}
+
+/** 自分の区画の目印。奥の2辺に柵を立てる。 */
+function fence(c: Dots) {
+  for (let d = 0; d < 28; d++) {
+    const y = TILE_TOP + 2 + Math.floor(d / 2);
+    for (const x of [CX - 1 - d, CX + d]) {
+      dot(c, "#fff3d6", x, y - 6, 1, 2);
+      dot(c, "#fff3d6", x, y - 2, 1, 2);
+      dot(c, "#c9a678", x, y - 4);
+      dot(c, "#c9a678", x, y);
+    }
+  }
+  for (const d of [0, 9, 18, 27]) {
+    const y = TILE_TOP + 2 + Math.floor(d / 2);
+    for (const x of d === 0 ? [CX - 1] : [CX - 2 - d, CX + d]) {
+      dot(c, "#b08a5e", x - 1, y - 9, 4, 12);
+      dot(c, "#fffdf0", x, y - 9, 2, 11);
+    }
+  }
+}
+
+function soilBed(c: Dots) {
+  for (let row = 4; row < TILE_H - 3; row++) {
+    const half = halfWidth(row) - 8;
+    if (half <= 0) continue;
+    dot(c, "#7a4a2e", CX - half, TILE_TOP + row, half * 2);
+    if (half > 2) dot(c, "#a86e46", CX - half + 2, TILE_TOP + row, half * 2 - 4);
+  }
+  // 畝の筋
+  for (const offset of [-14, -5, 4, 13]) {
+    for (let i = -18; i < 18; i++) {
+      const x = CX + i + offset;
+      const y = 16 + Math.floor(i / 2) - Math.floor(offset / 2);
+      if (y < 5 || y > TILE_H - 5 || Math.abs(x - CX) > halfWidth(y) - 12) continue;
+      dot(c, "#8a5636", x, TILE_TOP + y, 1, 2);
+      dot(c, "#c48a5c", x, TILE_TOP + y - 1);
+    }
+  }
+}
+
+function tree(c: Dots, dark: string, mid: string, light: string, fruit?: string) {
+  const y = TILE_TOP + 20;
+  disc(c, "#6fb552", CX, y - 1, 7, 3);
+  dot(c, "#6e4a30", CX - 3, y - 12, 6, 12);
+  dot(c, "#a8744a", CX - 2, y - 12, 3, 12);
+  const leaves = [[-8, -17, 8], [8, -17, 8], [0, -26, 10], [0, -16, 8]] as const;
+  for (const [dx, dy, r] of leaves) disc(c, dark, CX + dx, y + dy, r);
+  for (const [dx, dy, r] of leaves) disc(c, mid, CX + dx, y + dy - 1, r - 1);
+  for (const [dx, dy, r] of [[-4, -30, 4], [-10, -20, 3], [6, -21, 3]] as const) disc(c, light, CX + dx, y + dy, r);
+  if (!fruit) return;
+  for (const [dx, dy] of [[-10, -14], [1, -20], [9, -14], [5, -29]] as const) {
+    disc(c, fruit, CX + dx, y + dy, 2);
+    dot(c, "#ffd0c4", CX + dx - 1, y + dy - 1);
+  }
+}
+
+function disc(c: Dots, color: string, x: number, y: number, rx: number, ry = rx) {
+  for (let dy = -ry; dy <= ry; dy++) {
+    const half = Math.round(rx * Math.sqrt(1 - (dy / (ry + 0.5)) ** 2));
+    dot(c, color, x - half, y + dy, half * 2 + 1);
+  }
+}
+
+function tuft(c: Dots, x: number, y: number) {
+  dot(c, "#66ad4e", x, y, 1, 2);
+  dot(c, "#66ad4e", x + 2, y - 1, 1, 3);
+  dot(c, "#66ad4e", x + 4, y, 1, 2);
+}
+
+function flower(c: Dots, x: number, y: number, color: string) {
+  dot(c, "#4f9a45", x, y + 2, 1, 3);
+  dot(c, color, x - 1, y - 1, 3, 3);
+  dot(c, color, x - 2, y, 5);
+  dot(c, color, x, y - 2, 1, 5);
+  dot(c, color === "#ffd95c" ? "#e8893a" : "#ffd95c", x, y);
+}

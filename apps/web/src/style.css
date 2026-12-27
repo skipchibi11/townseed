@@ -46,7 +46,10 @@ button:disabled { background: #8c9486; cursor: not-allowed; }
 .town aside { padding: 1rem; overflow-y: auto; display: grid; gap: 1.5rem; align-content: start; }
 .town li { display: flex; justify-content: space-between; align-items: center; gap: 0.5rem; padding: 0.25rem 0; }
 .town progress { width: 100%; margin-bottom: 0.5rem; accent-color: #3f6f35; }
-.map { overflow: hidden; min-height: 0; }
+.map { position: relative; overflow: hidden; min-height: 0; }
+.map .canvas { position: absolute; inset: 0; }
+.map .zoom { position: absolute; right: 1rem; bottom: 1rem; display: grid; gap: 0.5rem; }
+.map .zoom button { width: 2.75rem; height: 2.75rem; padding: 0; font-size: 1.25rem; }
 
 @media (max-width: 700px) {
   .town { grid-template: auto 45dvh minmax(0, 1fr) / minmax(0, 1fr); }

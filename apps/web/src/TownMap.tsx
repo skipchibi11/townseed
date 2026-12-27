@@ -33,5 +33,13 @@ export function TownMap({ tiles, selected, onSelect }: Props) {
 
   useEffect(() => scene.current?.show(tiles, selected), [tiles, selected]);
 
-  return <div ref={container} className="map" role="img" aria-label="街の地図" />;
+  return (
+    <div className="map">
+      <div ref={container} className="canvas" role="img" aria-label="街の地図" />
+      <div className="zoom">
+        <button type="button" aria-label="拡大" onClick={() => scene.current?.zoomBy(1)}>＋</button>
+        <button type="button" aria-label="縮小" onClick={() => scene.current?.zoomBy(-1)}>－</button>
+      </div>
+    </div>
+  );
 }
