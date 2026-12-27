@@ -1,6 +1,6 @@
 # ドメインモデル
 
-Phase 1〜2と、Phase 3で実装した分を対象とする。Player、Parcel、Field、Stock、Account、Hold、LedgerEntry、ParcelPurchase、Reservation、Transfer、Issue、Receipt、Listing、Order、Workshop、Runは実装済み。
+Phase 1〜2と、Phase 3で実装した分を対象とする。Player、Parcel、Field、Stock、Account、Hold、LedgerEntry、ParcelPurchase、Reservation、Transfer、Issue、Receipt、Listing、Order、Workshop、Run、Shop、Display、Sale、Payoutは実装済み。
 
 ## 集約
 
@@ -71,6 +71,11 @@ classDiagram
             PlayerId recipient
             int64 quantity
         }
+        class ReservedIssue {
+            IssueId id
+            ReservationId reservation
+            int64 quantity
+        }
         class Issue {
             IssueId id
             PlayerId owner
@@ -120,6 +125,35 @@ classDiagram
             finish(now)
         }
     }
+    namespace ShopContext {
+        class Shop {
+            ShopId id
+            ParcelId parcelId
+            PlayerId owner
+            Money price
+            ShopStatus status
+            place(shelf, item, unitPrice, quantity)
+        }
+        class Display {
+            DisplayId id
+            int64 shelf
+            ItemId item
+            Money unitPrice
+            int64 quantity
+            int64 remaining
+            DisplayStatus status
+            int64 visitedDate
+            visit(today)
+            withdraw(player)
+        }
+        class Sale {
+            SaleId id
+            int64 quantity
+            Money total
+            int64 date
+            SaleStatus status
+        }
+    }
     namespace WalletContext {
         class Account {
             AccountId id
@@ -139,15 +173,25 @@ classDiagram
             Money amount
             HoldStatus status
         }
+        class Payout {
+            PayoutId id
+            PlayerId payee
+            Money amount
+            string purpose
+        }
     }
 
     Field "1" *-- "0..1" Planting : 現在の栽培
     Stock "1" <.. "*" Reservation : 所有者と品目
     Transfer ..> Reservation : ReservationId
+    ReservedIssue ..> Reservation : ReservationId
     ParcelPurchase ..> Parcel : ParcelId
     Order ..> Listing : ListingId
     Run ..> Workshop : WorkshopId
     Workshop ..> Parcel : ParcelId
+    Shop ..> Parcel : ParcelId
+    Display ..> Shop : ShopId
+    Sale ..> Display : DisplayId
     LedgerEntry ..> Account : AccountId
 ```
 
@@ -162,16 +206,21 @@ classDiagram
 | ParcelPurchase | 購入できるのは、所有者のいない販売用の平地だけ。1つの区画で同時に進む購入は1つ |
 | Field | 1区画に1つ。農地にだけ作れる。同時に進む栽培は1つ。種まきと収穫ができるのは耕作者だけ。成熟前は収穫できず、同じ栽培を2回収穫できない |
 | Stock | `0 ≤ reserved ≤ onHand`。出庫と引当は利用可能数の範囲内 |
-| Reservation | `0 ≤ remaining ≤ quantity`。移転できるのは残りの範囲内。解除すると残りは0になる |
+| Reservation | `0 ≤ remaining ≤ quantity`。移転と出庫ができるのは残りの範囲内。解除すると残りは0になる |
 | Transfer | 所有者自身には移せない。同じIDの移転は1回だけ |
 | Issue | すべての品目がそろうときだけ、まとめて減らす。同じIDの出庫は1回だけ |
+| ReservedIssue | 引当の残りの範囲内。同じIDの出庫は1回だけ |
 | Receipt | 数量は1以上。同じIDの入庫は1回だけ |
 | Listing | `remaining ≥ 0`。販売価格は1以上 |
 | Order | 状態は決まった順にだけ進む。自分の出品は購入できない |
 | Workshop | 1区画に1つ。商工業地に、その所有者だけが設置できる。代金を確保するまで使えない |
 | Run | 1つの加工場で同時に進む製造は1つ。1〜10回分。状態は決まった順にだけ進み、期限より前に完成しない |
+| Shop | 1区画に1つ。商工業地に、その所有者だけが設置できる。代金を確保するまで使えない |
+| Display | `0 ≤ remaining ≤ quantity`。加工品だけで、販売価格は1以上かつ基準価格以下。1つの棚に進行中の陳列は1つ。並べた日には売れない |
+| Sale | 1つの陳列で、同じゲーム内の日付に1件だけ。数は1日あたり5個まで。出庫してから代金を受け取る |
 | Account | `0 ≤ held ≤ balance`。運営の口座だけは負の残高を認める。全口座の残高の合計は0 |
 | Hold | 支払先と金額は後から変えない。支払いと解除は、確保中のものにどちらか1回だけ |
+| Payout | 金額は1以上。同じIDの支払いは1回だけ |
 | LedgerEntry | 金額は1以上。作成後に変更しない。移動元と移動先は異なる口座 |
 
 同時更新では、集約の版による楽観的ロックか行ロックを使い、数量と残高にはCHECK制約も付ける。
@@ -256,12 +305,39 @@ stateDiagram-v2
     Rejected --> [*]
 ```
 
+## 陳列の状態
+
+店舗の設置は、[加工場の設置](#加工場の設置の状態)と同じように進む。
+
+```mermaid
+stateDiagram-v2
+    [*] --> Reserving: 陳列を受け付け
+    Reserving --> Open: 在庫を引当
+    Reserving --> Rejected: 在庫不足
+    Open --> SoldOut: 残りが0で、出庫待ちの販売もない
+    Open --> Withdrawing: 取り下げ
+    Withdrawing --> Withdrawn: 出庫待ちの販売が終わり、引当を解除
+    SoldOut --> [*]
+    Withdrawn --> [*]
+    Rejected --> [*]
+```
+
+## 販売の状態
+
+```mermaid
+stateDiagram-v2
+    [*] --> Issuing: 日付が変わり、街の客が買う
+    Issuing --> Paying: 引当から商品を出庫
+    Paying --> Completed: 運営から代金を受け取る
+    Completed --> [*]
+```
+
 ## ドメインイベント（Phase 1）
 
 | イベント | 発行元 | 受信側の処理 |
 |---|---|---|
 | `player.registered` | Player | Landが初期区画を、Inventoryが種を付与する |
-| `land.parcel_owner_changed` | Land | Farmが耕作者と農地かどうかを、Productionが所有者と商工業地かどうかを更新する |
+| `land.parcel_owner_changed` | Land | Farmが耕作者と農地かどうかを、ProductionとShopが所有者と商工業地かどうかを更新する |
 | `farm.planting_requested` | Farm | Inventoryが種を出庫する |
 | `inventory.seed_consumed` | Inventory | Farmが成長を開始する |
 | `inventory.seed_rejected` | Inventory | Farmが栽培を取り消す |
@@ -290,3 +366,5 @@ stateDiagram-v2
 | `inventory.issue_completed` | Inventory | 依頼されたすべての品目を出庫した |
 | `inventory.issue_rejected` | Inventory | 在庫が足りないか、知らない品目があり、どれも出庫しなかった |
 | `inventory.receipt_completed` | Inventory | 在庫に入庫した |
+| `inventory.reserved_issue_completed` | Inventory | 引当済みの在庫を出庫した |
+| `wallet.payout_completed` | Wallet | 運営の口座からプレイヤーへ支払った |

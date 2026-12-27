@@ -92,6 +92,29 @@ export type Workshop = {
 
 export type Production = { price: number; workshops: Workshop[]; recipes: Recipe[] };
 
+export type Goods = { item: string; basePrice: number };
+
+export type Display = {
+  id: string;
+  shelf: number;
+  item: string;
+  unitPrice: number;
+  quantity: number;
+  remaining: number;
+  status: "reserving" | "open" | "withdrawing" | "withdrawn" | "sold_out" | "rejected";
+};
+
+export type Shop = {
+  id: string;
+  parcelId: string;
+  status: "pending" | "paying" | "ready" | "cancelled";
+  /** 棚ごとに最新の商品。終わったものを含む。 */
+  displays: Display[];
+};
+
+/** 自分の店舗と、店舗の規則。dailyDemandは、街の客が1日に1つの棚から買う数の上限。 */
+export type Retail = { price: number; shelves: number; dailyDemand: number; shops: Shop[]; goods: Goods[] };
+
 export class ApiError extends Error {
   readonly status: number;
   readonly code: string;
@@ -158,6 +181,17 @@ export function createApi(token: string) {
     installWorkshop: (parcelId: string, key: string) => post<Workshop>("/production/v1/workshops", key, { parcelId }),
     startRun: (workshopId: string, recipe: string, batches: number, key: string) =>
       post<Run>(`/production/v1/workshops/${workshopId}/runs`, key, { recipe, batches }),
+    async retail(): Promise<Retail> {
+      const [{ price, shelves, dailyDemand, shops }, { goods }] = await Promise.all([
+        call<Omit<Retail, "goods">>("GET", "/shop/v1/shops"),
+        call<{ goods: Goods[] }>("GET", "/shop/v1/goods"),
+      ]);
+      return { price, shelves, dailyDemand, shops, goods };
+    },
+    installShop: (parcelId: string, key: string) => post<Shop>("/shop/v1/shops", key, { parcelId }),
+    placeDisplay: (shopId: string, display: Pick<Display, "shelf" | "item" | "unitPrice" | "quantity">, key: string) =>
+      post<Display>(`/shop/v1/shops/${shopId}/displays`, key, display),
+    withdrawDisplay: (displayId: string) => call<Display>("POST", `/shop/v1/displays/${displayId}/withdrawal`),
     /** 登録の直後で、口座がまだなければnull。 */
     async account(): Promise<Account | null> {
       try {

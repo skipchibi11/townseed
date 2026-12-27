@@ -5,12 +5,14 @@ import {
   ApiError,
   type Crop,
   type CropId,
+  type Display,
   type Field,
   type GameTime,
   type LandUse,
   type Parcel,
   type ParcelPurchase,
   type Production,
+  type Retail,
   type Stock,
 } from "./api";
 import { usePoll } from "./usePoll";
@@ -24,6 +26,8 @@ export type Town = {
   account: Account | null | undefined;
   /** 加工場とレシピ。取得できなければundefined。 */
   production: Production | undefined;
+  /** 店舗と、並べられる加工品。取得できなければundefined。 */
+  retail: Retail | undefined;
   /** 結果を待っている区画のID。 */
   purchasing: string[];
   gameTime: GameTime;
@@ -46,16 +50,17 @@ export function useTown(api: Api, onUnauthorized: () => void) {
   const keys = useRef(new Map<string, string>());
 
   const load = useCallback(async () => {
-    const [parcels, stocks, crops, farm, account, production, results] = await Promise.all([
+    const [parcels, stocks, crops, farm, account, production, retail, results] = await Promise.all([
       api.parcels(),
       api.stocks(),
       api.crops(),
       api.fields(),
       api.account().catch(orUndefined),
       api.production().catch(orUndefined),
+      api.retail().catch(orUndefined),
       Promise.all([...purchases.current.values()].map((p) => api.purchase(p.id).catch(() => p))),
     ]);
-    return { parcels, stocks, crops, ...farm, account, production, results };
+    return { parcels, stocks, crops, ...farm, account, production, retail, results };
   }, [api]);
 
   const apply = useCallback(({ results, ...data }: Awaited<ReturnType<typeof load>>) => {
@@ -126,6 +131,11 @@ export function useTown(api: Api, onUnauthorized: () => void) {
       run(() => withKey(`workshop/${parcelId}`, (key) => api.installWorkshop(parcelId, key)), "加工場の設置を受け付けました"),
     startRun: (workshopId: string, recipe: string, batches: number) =>
       run(() => withKey(`run/${workshopId}/${recipe}/${batches}`, (key) => api.startRun(workshopId, recipe, batches, key)), "製造を受け付けました"),
+    installShop: (parcelId: string) =>
+      run(() => withKey(`shop/${parcelId}`, (key) => api.installShop(parcelId, key)), "店舗の設置を受け付けました"),
+    placeDisplay: (shopId: string, display: Pick<Display, "shelf" | "item" | "unitPrice" | "quantity">) =>
+      run(() => withKey(`display/${shopId}/${JSON.stringify(display)}`, (key) => api.placeDisplay(shopId, display, key)), "棚に並べています"),
+    withdrawDisplay: (displayId: string) => run(() => api.withdrawDisplay(displayId), "取り下げを受け付けました"),
     purchaseParcel: (parcelId: string, use: LandUse) =>
       run(async () => {
         const purchase = await withKey(`parcel/${parcelId}/${use}`, (key) => api.purchaseParcel(parcelId, use, key));

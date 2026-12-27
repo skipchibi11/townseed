@@ -2,7 +2,7 @@
 
 ## 全体構成
 
-Phase 3の途中の構成。図のサービスはすべて実装済みで、Shopをこれから加える。
+Phase 3の途中の構成。図のサービスはすべて実装済みである。
 
 ```mermaid
 flowchart TB
@@ -25,6 +25,7 @@ flowchart TB
     end
     subgraph P3["Phase 3"]
         Production
+        Shop
     end
 
     Route --> P1
@@ -37,6 +38,7 @@ flowchart TB
     Inventory --- InventoryDB[(inventory)]
     Market --- MarketDB[(market)]
     Production --- ProductionDB[(production)]
+    Shop --- ShopDB[(shop)]
     Wallet --- WalletDB[(wallet)]
 
     P1 <-->|イベント| PubSub{{"Pub/Sub"}}
@@ -70,7 +72,7 @@ flowchart LR
 
 ## 主要なシーケンス
 
-次の5つは、すべて実装済みである。
+次の6つは、すべて実装済みである。
 
 ### 種まき（Phase 1）
 
@@ -218,9 +220,37 @@ sequenceDiagram
 
 ProductionとInventory間の矢印はすべてPub/Sub経由である。
 
+### 街の客への販売（Phase 3）
+
+店舗の設置も、土地の購入と同じ流れで進む。棚の商品は並べたときに引き当て、売れた分だけを出庫する（[ADR 0012](../adr/0012-shop-sales.md)）。
+
+```mermaid
+sequenceDiagram
+    actor P as 店主
+    participant S as Shop
+    participant I as Inventory
+    participant W as Wallet
+
+    P->>S: 棚への陳列（Idempotency-Key）
+    S-->>P: 202 Accepted
+    S->>I: 商品の引当を依頼
+    I-->>S: 引当済み
+    S->>S: 販売を始め、今日の日付を記録
+    loop 1秒ごと
+        S->>S: 日付が変わった陳列を探し、過ぎた日数分の販売を記録
+    end
+    S->>I: 引当済み商品の出庫を依頼
+    I-->>S: 出庫済み
+    S->>W: 運営の口座からの支払いを依頼
+    W-->>S: 支払い済み
+    S->>S: 販売を完了
+```
+
+Shop、Inventory、Wallet間の矢印はすべてPub/Sub経由である。商品の出庫が後戻りしない境目となる。
+
 ## 時間
 
-作物の状態は定期更新せず、開始時刻と現在のゲーム内時間から計算する。このため、ログアウト中やサーバー停止中も成長が進む（[ADR 0003](../adr/0003-game-time.md)）。製造の完了や自動販売のように、誰も見ていなくても他サービスへ影響する処理は、担当サービスが期限を過ぎたものをDBから定期的に探して行う（[ADR 0009](../adr/0009-production-and-shop.md)）。製造の完了はProductionに実装済みである。
+作物の状態は定期更新せず、開始時刻と現在のゲーム内時間から計算する。このため、ログアウト中やサーバー停止中も成長が進む（[ADR 0003](../adr/0003-game-time.md)）。製造の完了や自動販売のように、誰も見ていなくても他サービスへ影響する処理は、担当サービスが期限を過ぎたものをDBから定期的に探して行う（[ADR 0009](../adr/0009-production-and-shop.md)）。製造の完了はProductionが、店舗の販売はShopが行う。
 
 ## 技術選定
 

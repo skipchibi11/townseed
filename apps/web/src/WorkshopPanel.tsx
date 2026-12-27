@@ -8,7 +8,7 @@ const MAX_BATCHES = 10;
 type Actions = Pick<ReturnType<typeof useTown>, "busy" | "installWorkshop" | "startRun">;
 type Props = { town: Town; now: number; parcel: Parcel; actions: Actions };
 
-/** 商工業地の加工場。設置、製造の開始、進み具合を表示する。 */
+/** 加工場。設置、製造の開始、進み具合を表示する。 */
 export function WorkshopPanel({ town, now, parcel, actions }: Props) {
   if (!town.production) return <p>加工場の情報を取得できません</p>;
   const { price, workshops, recipes } = town.production;
@@ -19,7 +19,7 @@ export function WorkshopPanel({ town, now, parcel, actions }: Props) {
     return (
       <>
         {workshop && <p>代金を確保できず、加工場を設置できませんでした</p>}
-        <p>加工場を置くと、作物から加工品を作れます。店舗は、まだ設置できません</p>
+        <p>加工場を置くと、作物から加工品を作れます</p>
         <button type="button" disabled={actions.busy || short} onClick={() => actions.installWorkshop(parcel.id)}>
           {formatMoney(price)}で加工場を設置する
         </button>
@@ -41,11 +41,10 @@ export function WorkshopPanel({ town, now, parcel, actions }: Props) {
 
 const isActive = (run: Run) => run.status === "awaiting_materials" || run.status === "in_progress" || run.status === "storing";
 
-/** 区画の一覧に出す、加工場の状態。 */
+/** 区画の一覧に出す、加工場の状態。なければ空になる。 */
 export function workshopSummary(town: Town, parcel: Parcel, now: number): string {
   const workshop = town.production?.workshops.find((w) => w.parcelId === parcel.id);
-  if (!town.production) return "商工業地";
-  if (!workshop || workshop.status === "cancelled") return "設備なし";
+  if (!town.production || !workshop || workshop.status === "cancelled") return "";
   if (workshop.status === "pending") return "加工場を設置中";
   if (!workshop.run || !isActive(workshop.run)) return "加工場は空いています";
   return `${itemName(workshop.run.recipe)} ${remaining(workshop.run, now, town.gameTime.rate)}`;

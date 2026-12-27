@@ -108,5 +108,5 @@ components:
       properties:
         id: { type: integer, format: int64 }
         amount: { type: integer, format: int64, description: 受け取りなら正、支払いなら負。0にはならない }
-        reason: { type: string, description: starter_fundsか、確保を依頼したサービスが付けた用途, examples: [starter_funds, parcel_purchase] }
+        reason: { type: string, description: starter_fundsか、確保や支払いを依頼したサービスが付けた用途, examples: [starter_funds, parcel_purchase, shop_sale] }
         occurredAt: { type: string, format: date-time }

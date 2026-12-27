@@ -1,0 +1,227 @@
+openapi: 3.1.0
+info:
+  title: Townseed Shop API
+  version: 1.0.0
+  description: 店舗と、棚の商品の街の客への販売。代金はWallet、商品はInventoryが確定する。
+servers:
+  - url: http://127.0.0.1:8089
+    description: ローカル環境
+security:
+  - player: []
+paths:
+  /v1/goods:
+    get:
+      operationId: listGoods
+      summary: 棚に並べられる加工品と、街の客が払う上限の価格
+      responses:
+        "200":
+          description: 加工品の一覧
+          content:
+            application/json:
+              schema: { type: object, required: [goods], properties: { goods: { type: array, items: { $ref: "#/components/schemas/Goods" } } } }
+        # unauthenticated
+        "401": { $ref: "#/components/responses/Error" }
+  /v1/shops:
+    get:
+      operationId: listShops
+      summary: 自分の店舗と現在のゲーム内時間。区画ごとに最新の1件で、設置を取り消したものを含む
+      responses:
+        "200":
+          description: 店舗の一覧
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [gameTime, price, shelves, dailyDemand, shops]
+                properties:
+                  gameTime: { $ref: "#/components/schemas/GameTime" }
+                  price: { type: integer, format: int64, minimum: 1, description: 今、新しく設置するときの価格（シード） }
+                  shelves: { type: integer, format: int64, minimum: 1, description: 1つの店舗にある棚の数 }
+                  dailyDemand: { type: integer, format: int64, minimum: 1, description: 街の客が、ゲーム内の1日に1つの棚から買う数の上限 }
+                  shops: { type: array, items: { $ref: "#/components/schemas/Shop" } }
+        # unauthenticated
+        "401": { $ref: "#/components/responses/Error" }
+    post:
+      operationId: installShop
+      summary: 自分の商工業地への店舗の設置を受け付ける。代金を確保できると使え、できなければ取り消される
+      parameters:
+        - { $ref: "#/components/parameters/IdempotencyKey" }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [parcelId]
+              properties:
+                parcelId: { type: string, format: uuid }
+      responses:
+        "202":
+          description: 受け付けた。同じキーの再送には最初の設置を返す
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Shop" }
+        # invalid_request、idempotency_key_required
+        "400": { $ref: "#/components/responses/Error" }
+        # unauthenticated
+        "401": { $ref: "#/components/responses/Error" }
+        # not_owner
+        "403": { $ref: "#/components/responses/Error" }
+        # parcel_not_found。購入の直後は届いていないことがある
+        "404": { $ref: "#/components/responses/Error" }
+        # not_business、shop_exists
+        "409": { $ref: "#/components/responses/Error" }
+        # idempotency_key_reused
+        "422": { $ref: "#/components/responses/Error" }
+  /v1/shops/{id}/displays:
+    post:
+      operationId: placeDisplay
+      summary: 空いた棚への陳列を受け付ける。在庫を引き当てると販売が始まり、次のゲーム内の日付から売れる
+      parameters:
+        - { name: id, in: path, required: true, description: 店舗のID, schema: { type: string, format: uuid } }
+        - { $ref: "#/components/parameters/IdempotencyKey" }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [shelf, item, unitPrice, quantity]
+              properties:
+                shelf: { $ref: "#/components/schemas/Shelf" }
+                item: { $ref: "#/components/schemas/GoodsId" }
+                unitPrice: { type: integer, format: int64, minimum: 1, description: 1個あたりの販売価格。基準価格以下 }
+                quantity: { type: integer, format: int64, minimum: 1 }
+      responses:
+        "202":
+          description: 受け付けた。同じキーの再送には最初の陳列を返す
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Display" }
+        # invalid_request、idempotency_key_required
+        "400": { $ref: "#/components/responses/Error" }
+        # unauthenticated
+        "401": { $ref: "#/components/responses/Error" }
+        # not_owner
+        "403": { $ref: "#/components/responses/Error" }
+        # shop_not_found
+        "404": { $ref: "#/components/responses/Error" }
+        # shop_not_ready、shelf_occupied
+        "409": { $ref: "#/components/responses/Error" }
+        # unknown_goods、invalid_display、price_too_high、idempotency_key_reused
+        "422": { $ref: "#/components/responses/Error" }
+  /v1/displays/{id}/withdrawal:
+    post:
+      operationId: withdrawDisplay
+      summary: 販売を止め、残りを在庫に戻す。繰り返し呼んでも結果は同じ
+      parameters:
+        - { name: id, in: path, required: true, description: 陳列のID, schema: { type: string, format: uuid } }
+      responses:
+        "202":
+          description: 受け付けた
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Display" }
+        # unauthenticated
+        "401": { $ref: "#/components/responses/Error" }
+        # not_owner
+        "403": { $ref: "#/components/responses/Error" }
+        # display_not_found
+        "404": { $ref: "#/components/responses/Error" }
+        # display_not_open。在庫の確認中と、すでに終わったもの
+        "409": { $ref: "#/components/responses/Error" }
+  /livez:
+    get:
+      operationId: getLiveness
+      summary: プロセスが応答できるか。依存先は確認しない
+      security: []
+      responses:
+        "200": { $ref: "#/components/responses/Health" }
+  /readyz:
+    get:
+      operationId: getReadiness
+      summary: データベースに到達でき、リクエストを処理できるか
+      security: []
+      responses:
+        "200": { $ref: "#/components/responses/Health" }
+        "503": { $ref: "#/components/responses/Health" }
+components:
+  parameters:
+    IdempotencyKey: { name: Idempotency-Key, in: header, required: true, schema: { type: string, format: uuid } }
+  securitySchemes:
+    player:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: 外部IdPが発行したトークン。subをプレイヤーIDとして扱う
+  responses:
+    Health:
+      description: 稼働状態
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [status]
+            properties:
+              status: { type: string, enum: [ok, unavailable] }
+    Error:
+      description: エラー
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+  schemas:
+    Error:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: object
+          required: [code, message]
+          properties:
+            code: { type: string, description: プログラムで判別するための値 }
+            message: { type: string, description: 画面に表示できる説明 }
+    GameTime:
+      type: object
+      required: [seconds, rate]
+      properties:
+        seconds: { type: integer, format: int64, description: ゲーム内の起点から経過したゲーム内の秒数 }
+        rate: { type: integer, format: int64, description: 現実の1秒で進むゲーム内の秒数 }
+    GoodsId: { type: string, enum: [flour, bread, tomato_sauce, vegetable_soup, strawberry_jam], description: 加工品の品目 }
+    Shelf: { type: integer, format: int64, minimum: 1, maximum: 3, description: 棚の番号 }
+    Goods:
+      type: object
+      required: [item, basePrice]
+      properties:
+        item: { $ref: "#/components/schemas/GoodsId" }
+        basePrice: { type: integer, format: int64, minimum: 1, description: 街の客が払う上限の価格（シード） }
+    Shop:
+      type: object
+      required: [id, parcelId, price, status, cancelReason, displays]
+      properties:
+        id: { type: string, format: uuid }
+        parcelId: { type: string, format: uuid }
+        price: { type: integer, format: int64, minimum: 1, description: 受け付けた時点の設置の価格 }
+        status:
+          type: string
+          enum: [pending, paying, ready, cancelled]
+          description: 代金の確保待ち、支払い待ち（すでに使える）、設置済み、取り消し
+        cancelReason: { type: [string, "null"], enum: [insufficient_funds, account_not_found, null], description: 取り消した理由。取り消しでなければnull }
+        displays: { type: array, description: 棚ごとに最新の陳列。終わったものを含み、使ったことのない棚は含まない, items: { $ref: "#/components/schemas/Display" } }
+    Display:
+      type: object
+      required: [id, shopId, shelf, item, unitPrice, quantity, remaining, status, rejectReason]
+      properties:
+        id: { type: string, format: uuid }
+        shopId: { type: string, format: uuid }
+        shelf: { $ref: "#/components/schemas/Shelf" }
+        item: { $ref: "#/components/schemas/GoodsId" }
+        unitPrice: { type: integer, format: int64, minimum: 1 }
+        quantity: { type: integer, format: int64, minimum: 1, description: 並べた数 }
+        remaining: { type: integer, format: int64, minimum: 0, description: まだ売れていない数 }
+        status:
+          type: string
+          enum: [reserving, open, withdrawing, withdrawn, sold_out, rejected]
+          description: 在庫の確認中、販売中、取り下げ中、取り下げ済み、完売、在庫がなく取り消し。最初の3つの間は、その棚に次の商品を並べられない
+        rejectReason: { type: [string, "null"], enum: [insufficient_stock, unknown_item, null], description: 取り消した理由。取り消しでなければnull }

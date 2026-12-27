@@ -79,9 +79,9 @@ func (t transaction) SaveAccount(ctx context.Context, account domain.Account) er
 }
 
 func (t transaction) AppendEntry(ctx context.Context, entry application.LedgerEntry) error {
-	_, err := t.tx.Exec(ctx, `INSERT INTO ledger_entries (from_account, to_account, amount, reason, hold_id, event_id, occurred_at)
-		VALUES ($1, $2, $3, $4, nullif($5, '')::uuid, $6, $7)`,
-		entry.From, entry.To, entry.Amount, entry.Reason, string(entry.HoldID), entry.EventID, entry.OccurredAt)
+	_, err := t.tx.Exec(ctx, `INSERT INTO ledger_entries (from_account, to_account, amount, reason, hold_id, payout_id, event_id, occurred_at)
+		VALUES ($1, $2, $3, $4, nullif($5, '')::uuid, nullif($6, '')::uuid, $7, $8)`,
+		entry.From, entry.To, entry.Amount, entry.Reason, string(entry.HoldID), string(entry.PayoutID), entry.EventID, entry.OccurredAt)
 	return err
 }
 
@@ -105,5 +105,20 @@ func (t transaction) AddHold(ctx context.Context, h domain.Hold) error {
 
 func (t transaction) SaveHoldStatus(ctx context.Context, hold domain.Hold) error {
 	_, err := t.tx.Exec(ctx, "UPDATE holds SET status = $2 WHERE id = $1", hold.ID, hold.Status)
+	return err
+}
+
+func (t transaction) FindPayout(ctx context.Context, id domain.PayoutID) (domain.Payout, bool, error) {
+	var p domain.Payout
+	err := t.tx.QueryRow(ctx, "SELECT id::text, player_id, amount, purpose FROM payouts WHERE id = $1", id).
+		Scan(&p.ID, &p.Payee, &p.Amount, &p.Purpose)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return p, false, nil
+	}
+	return p, err == nil, err
+}
+
+func (t transaction) AddPayout(ctx context.Context, p domain.Payout) error {
+	_, err := t.tx.Exec(ctx, "INSERT INTO payouts (id, player_id, amount, purpose) VALUES ($1, $2, $3, $4)", p.ID, p.Payee, p.Amount, p.Purpose)
 	return err
 }

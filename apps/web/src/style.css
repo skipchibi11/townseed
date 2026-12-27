@@ -7,6 +7,7 @@
 body { margin: 0; }
 h1 { font-size: 1.25rem; margin: 0; }
 h2 { font-size: 1rem; margin: 0 0 0.5rem; }
+h3 { font-size: 0.9375rem; margin: 0 0 0.5rem; }
 ul { list-style: none; margin: 0; padding: 0; }
 small { color: #5d6656; }
 
@@ -68,6 +69,11 @@ button:disabled { background: #8c9486; cursor: not-allowed; }
 .town .buy input { width: 4.5rem; }
 .town .sell, .town .sell label { display: grid; gap: 0.25rem; }
 .town .sell { gap: 0.75rem; }
+.town .facilities { display: grid; gap: 1rem; }
+.town .facilities section { border-top: 1px solid #ddd8c4; padding-top: 0.75rem; min-width: 0; }
+.town .shelves > li { display: block; }
+.town .shelves > li > div { display: flex; justify-content: space-between; align-items: center; gap: 0.5rem; }
+.town .shelves form { margin-top: 0.5rem; }
 .town table { width: 100%; border-collapse: collapse; font-size: 0.875rem; }
 .town th, .town td { padding: 0.25rem; text-align: right; font-weight: normal; border-top: 1px solid #ddd8c4; }
 .town th:first-child { text-align: left; }

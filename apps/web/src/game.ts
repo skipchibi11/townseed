@@ -111,6 +111,10 @@ export function transactionName({ reason, amount }: Transaction): string {
       return "区画の購入";
     case "workshop_installation":
       return "加工場の設置";
+    case "shop_installation":
+      return "店舗の設置";
+    case "shop_sale":
+      return "店舗の売り上げ";
     case "goods_purchase":
       return amount > 0 ? "商品の売り上げ" : "商品の購入";
     default:

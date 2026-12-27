@@ -18,6 +18,9 @@ flowchart LR
     Land -->|land.parcel_owner_changed| Production
     Production <-->|"設置代の支払い"| Wallet
     Production <-->|"材料の出庫、完成品の入庫"| Inventory
+    Land -->|land.parcel_owner_changed| Shop
+    Shop <-->|"設置代の支払い、売り上げ"| Wallet
+    Shop <-->|"加工品の引当、出庫"| Inventory
 ```
 
 ## 将来像
@@ -77,8 +80,9 @@ flowchart LR
 | Land → Farm | 公表された言語 | Farmは「所有者」を「耕作できるプレイヤー」に、用途を「畑を作れるか」に読み替える。将来の賃貸でもFarmの概念は変わらない |
 | Farm ↔ Inventory | 公表された言語 | Farmの「作物」をInventoryの「品目」に変換する |
 | Land → Wallet | 顧客・供給者 | Landは区画の購入を、Walletの汎用的な確保と支払いに変換する |
-| Land → Production | 公表された言語 | Productionは用途を「加工場を設置できるか」に読み替える。追加前に決まった所有者は、Landがもう一度知らせる（[ADR 0011](../adr/0011-announce-existing-owners.md)） |
+| Land → Production、Shop | 公表された言語 | ProductionとShopは用途を「設備を設置できるか」に読み替える。追加前に決まった所有者は、Landがもう一度知らせる（[ADR 0011](../adr/0011-announce-existing-owners.md)） |
 | Production → Inventory、Wallet | 顧客・供給者 | Productionは設置を汎用的な確保と支払いに、製造を汎用的な出庫と入庫に変換する |
+| Shop → Inventory、Wallet | 顧客・供給者 | Shopは陳列を汎用的な引当に、街の客への販売を引当からの出庫と運営からの支払いに変換する（[ADR 0012](../adr/0012-shop-sales.md)） |
 | Market → Inventory、Wallet | 顧客・供給者 | Marketが必要とする操作を、InventoryとWalletが汎用的な引当・確保として提供する |
 | 各コンテキスト → Economy、News | 公表された言語 | 受信専用とし、元のコンテキストに影響を与えない |
 

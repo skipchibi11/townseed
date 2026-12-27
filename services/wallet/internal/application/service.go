@@ -41,15 +41,19 @@ type Tx interface {
 	LockHold(ctx context.Context, id domain.HoldID) (domain.Hold, bool, error)
 	AddHold(ctx context.Context, hold domain.Hold) error
 	SaveHoldStatus(ctx context.Context, hold domain.Hold) error
+	// FindPayout は、支払いがなければfalseを返す。
+	FindPayout(ctx context.Context, id domain.PayoutID) (domain.Payout, bool, error)
+	AddPayout(ctx context.Context, payout domain.Payout) error
 	AppendEvent(ctx context.Context, event Event) error
 }
 
-// LedgerEntry は台帳の1行。HoldIDは確保によらない移動なら空になる。
+// LedgerEntry は台帳の1行。HoldIDとPayoutIDは、それによらない移動なら空になる。
 type LedgerEntry struct {
 	From, To   int64
 	Amount     domain.Money
 	Reason     string
 	HoldID     domain.HoldID
+	PayoutID   domain.PayoutID
 	EventID    string
 	OccurredAt time.Time
 }
@@ -127,6 +131,10 @@ func (s *Service) HandleEvent(ctx context.Context, event InboundEvent) error {
 	case "wallet.release_requested.v1":
 		return handle(ctx, s, event, func(tx Tx, data holdData) error {
 			return s.release(ctx, tx, data.HoldID)
+		})
+	case "wallet.payout_requested.v1":
+		return handle(ctx, s, event, func(tx Tx, data payoutRequestedData) error {
+			return s.payOut(ctx, tx, event, data)
 		})
 	}
 	return nil

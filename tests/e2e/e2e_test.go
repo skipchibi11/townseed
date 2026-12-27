@@ -25,6 +25,7 @@ const (
 	wallet     = "http://127.0.0.1:18086"
 	market     = "http://127.0.0.1:18087"
 	production = "http://127.0.0.1:18088"
+	shop       = "http://127.0.0.1:18089"
 	pubsub     = "http://127.0.0.1:18085/v1/projects/townseed-local"
 	idp        = "http://127.0.0.1:18090"
 )

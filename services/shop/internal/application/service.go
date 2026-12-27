@@ -1,0 +1,269 @@
+// Package application はShopサービスのユースケースを提供する。
+package application
+
+import (
+	"context"
+	"errors"
+	"time"
+	"uuid"
+
+	"github.com/townseed/townseed/services/shop/internal/domain"
+)
+
+// ErrKeyReused は、同じIdempotency-Keyが別の内容で使われたことを表す。
+var ErrKeyReused = errors.New("idempotency key was used for another request")
+
+const (
+	// StalledAfter は、依頼の結果が届かないとみなすまでの時間。
+	StalledAfter = 30 * time.Second
+	batchLimit   = 100
+)
+
+// Clock は現在時刻を返す。
+type Clock func() time.Time
+
+type Store interface {
+	InTx(ctx context.Context, fn func(Tx) error) error
+	// ListShops は、区画ごとに最新の店舗を、棚ごとに最新の陳列とともに返す。
+	ListShops(ctx context.Context, player domain.PlayerID) ([]ShopState, error)
+}
+
+// Tx のうち陳列と販売の両方をロックする処理は、待ち合わないように、必ず陳列を先にロックする。
+type Tx interface {
+	MarkProcessed(ctx context.Context, eventID string) (bool, error)
+	// SaveParcel は、保存済みの版より新しい場合だけ区画の複製を更新する。
+	SaveParcel(ctx context.Context, parcel domain.Parcel, version int64) error
+	// LockParcel は区画をロックして返す。知らない区画ならErrParcelNotFoundを返す。
+	LockParcel(ctx context.Context, id domain.ParcelID) (domain.Parcel, error)
+
+	// HasShop は、設置中のものを含め、区画に店舗があるかを返す。
+	HasShop(ctx context.Context, parcel domain.ParcelID) (bool, error)
+	// FindShopByKey は、キーが未使用ならErrShopNotFoundを返す。
+	FindShopByKey(ctx context.Context, player domain.PlayerID, key string) (domain.Shop, error)
+	// LockShop は店舗をロックして返す。なければErrShopNotFoundを返す。
+	LockShop(ctx context.Context, id domain.ShopID) (domain.Shop, error)
+	// LockStalledShops は、最後の依頼がbefore以前で、Walletの結果を待っている店舗を返す。
+	LockStalledShops(ctx context.Context, before time.Time, limit int) ([]domain.Shop, error)
+	AddShop(ctx context.Context, shop domain.Shop, key string, requestedAt time.Time) error
+	// SaveShop は状態と、最後に依頼した時刻を保存する。
+	SaveShop(ctx context.Context, shop domain.Shop, requestedAt time.Time) error
+
+	// IsOccupied は、棚に終わっていない陳列があるかを返す。
+	IsOccupied(ctx context.Context, shop domain.ShopID, shelf int64) (bool, error)
+	// FindDisplayByKey は、キーが未使用ならErrDisplayNotFoundを返す。
+	FindDisplayByKey(ctx context.Context, player domain.PlayerID, key string) (domain.Display, error)
+	// LockDisplay は陳列をロックして返す。なければErrDisplayNotFoundを返す。
+	LockDisplay(ctx context.Context, id domain.DisplayID) (domain.Display, error)
+	// LockVisitableDisplays は、販売中で残りがあり、todayの客がまだ来ていない陳列を返す。
+	LockVisitableDisplays(ctx context.Context, today int64, limit int) ([]domain.Display, error)
+	// LockStalledDisplays は、最後の依頼がbefore以前で、Inventoryの結果を待っている陳列を返す。
+	// 出庫待ちの販売がある取り下げは、まだ解除を依頼していないため含めない。
+	LockStalledDisplays(ctx context.Context, before time.Time, limit int) ([]domain.Display, error)
+	AddDisplay(ctx context.Context, display domain.Display, key string, requestedAt time.Time) error
+	// SaveDisplay は状態、残り、客が来た日付と、最後に依頼した時刻を保存する。
+	SaveDisplay(ctx context.Context, display domain.Display, requestedAt time.Time) error
+
+	// HasIssuingSale は、陳列に出庫待ちの販売があるかを返す。
+	HasIssuingSale(ctx context.Context, display domain.DisplayID) (bool, error)
+	// LockSale は販売をロックして返す。なければErrSaleNotFoundを返す。
+	LockSale(ctx context.Context, id domain.SaleID) (domain.Sale, error)
+	// LockStalledSales は、最後の依頼がbefore以前で、結果を待っている販売を返す。
+	LockStalledSales(ctx context.Context, before time.Time, limit int) ([]domain.Sale, error)
+	AddSale(ctx context.Context, sale domain.Sale, requestedAt time.Time) error
+	// SaveSale は状態と、最後に依頼した時刻を保存する。
+	SaveSale(ctx context.Context, sale domain.Sale, requestedAt time.Time) error
+
+	AppendEvent(ctx context.Context, event Event) error
+}
+
+// ShopState は、店舗と、棚ごとに最新の陳列。Displaysは棚の番号の順で、使ったことのない棚を含まない。
+type ShopState struct {
+	Shop     domain.Shop
+	Displays []domain.Display
+}
+
+type Service struct {
+	store    Store
+	now      Clock
+	calendar domain.Calendar
+}
+
+func NewService(store Store, now Clock, calendar domain.Calendar) *Service {
+	return &Service{store, now, calendar}
+}
+
+// GameTime は現在のゲーム内時間と、現実の1秒で進む秒数を返す。
+func (s *Service) GameTime() (domain.GameTime, int64) {
+	return s.calendar.At(s.now()), s.calendar.Rate
+}
+
+func (s *Service) today() int64 { return s.calendar.At(s.now()).Date() }
+
+func (s *Service) ListShops(ctx context.Context, player domain.PlayerID) ([]ShopState, error) {
+	return s.store.ListShops(ctx, player)
+}
+
+// InstallShop は店舗の設置を受け付ける。使えるのは、Walletが代金を確保した後になる。
+// 同じキーでの再送には、最初に受け付けた設置を返す。
+func (s *Service) InstallShop(ctx context.Context, player domain.PlayerID, parcelID domain.ParcelID, key string) (shop domain.Shop, err error) {
+	err = s.store.InTx(ctx, func(tx Tx) error {
+		// 同じ区画への設置は、このロックで1つずつ処理する
+		parcel, err := tx.LockParcel(ctx, parcelID)
+		if err != nil {
+			return err
+		}
+		existing, err := tx.FindShopByKey(ctx, player, key)
+		if err == nil {
+			if existing.Parcel != parcelID {
+				return ErrKeyReused
+			}
+			shop = existing
+			return nil
+		}
+		if !errors.Is(err, domain.ErrShopNotFound) {
+			return err
+		}
+		if shop, err = parcel.InstallShop(domain.ShopID(uuid.NewV7().String()), player); err != nil {
+			return err
+		}
+		if exists, err := tx.HasShop(ctx, parcelID); err != nil {
+			return err
+		} else if exists {
+			return domain.ErrShopExists
+		}
+		if err := tx.AddShop(ctx, shop, key, s.now()); err != nil {
+			return err
+		}
+		return s.requestForShop(ctx, tx, shop)
+	})
+	return shop, err
+}
+
+// PlaceDisplay は棚への陳列を受け付ける。販売が始まるのは、Inventoryが在庫を引き当てた後になる。
+// 同じキーでの再送には、最初に受け付けた陳列を返す。
+func (s *Service) PlaceDisplay(ctx context.Context, player domain.PlayerID, id domain.ShopID, shelf int64, item domain.ItemID, unitPrice domain.Money, quantity int64, key string) (display domain.Display, err error) {
+	err = s.store.InTx(ctx, func(tx Tx) error {
+		// 同じ店舗での陳列は、このロックで1つずつ処理する
+		shop, err := tx.LockShop(ctx, id)
+		if err != nil {
+			return err
+		}
+		existing, err := tx.FindDisplayByKey(ctx, player, key)
+		if err == nil {
+			if existing.Shop != id || existing.Shelf != shelf || existing.Item != item || existing.UnitPrice != unitPrice || existing.Quantity != quantity {
+				return ErrKeyReused
+			}
+			display = existing
+			return nil
+		}
+		if !errors.Is(err, domain.ErrDisplayNotFound) {
+			return err
+		}
+		if display, err = shop.Place(domain.DisplayID(uuid.NewV7().String()), player, shelf, item, unitPrice, quantity); err != nil {
+			return err
+		}
+		if occupied, err := tx.IsOccupied(ctx, id, shelf); err != nil {
+			return err
+		} else if occupied {
+			return domain.ErrShelfOccupied
+		}
+		if err := tx.AddDisplay(ctx, display, key, s.now()); err != nil {
+			return err
+		}
+		return s.requestForDisplay(ctx, tx, display)
+	})
+	return display, err
+}
+
+// WithdrawDisplay は販売を止める。残りは、出庫待ちの販売が終わってから在庫に戻す。
+func (s *Service) WithdrawDisplay(ctx context.Context, player domain.PlayerID, id domain.DisplayID) (display domain.Display, err error) {
+	err = s.store.InTx(ctx, func(tx Tx) error {
+		if display, err = tx.LockDisplay(ctx, id); err != nil {
+			return err
+		}
+		changed, err := display.Withdraw(player)
+		if err != nil || !changed {
+			return err
+		}
+		return s.saveAndRequestDisplay(ctx, tx, display)
+	})
+	return display, err
+}
+
+// ReceiveVisitors は、日付が変わった棚の商品を街の客に売り、その件数を返す。
+// 停止中に過ぎた日の分も、次に呼ばれたときにまとめて処理する。
+func (s *Service) ReceiveVisitors(ctx context.Context) (int, error) {
+	today := s.today()
+	return s.inBatches(ctx, func(tx Tx) (int, error) {
+		displays, err := tx.LockVisitableDisplays(ctx, today, batchLimit)
+		if err != nil {
+			return 0, err
+		}
+		for _, display := range displays {
+			sale, err := display.Visit(domain.SaleID(uuid.NewV7().String()), today)
+			if err != nil {
+				return 0, err
+			}
+			if err := tx.SaveDisplay(ctx, display, s.now()); err != nil {
+				return 0, err
+			}
+			if err := tx.AddSale(ctx, sale, s.now()); err != nil {
+				return 0, err
+			}
+			if err := s.requestForSale(ctx, tx, sale); err != nil {
+				return 0, err
+			}
+		}
+		return len(displays), nil
+	})
+}
+
+// inBatches は、fnが上限の件数を処理しなくなるまで、別のトランザクションで繰り返す。
+func (s *Service) inBatches(ctx context.Context, fn func(Tx) (int, error)) (count int, err error) {
+	for {
+		var n int
+		err := s.store.InTx(ctx, func(tx Tx) (err error) {
+			n, err = fn(tx)
+			return err
+		})
+		if err != nil {
+			return count, err
+		}
+		count += n
+		if n < batchLimit {
+			return count, nil
+		}
+	}
+}
+
+// ResendStalled は、結果が届かない依頼を同じIDで再送し、その件数を返す。
+func (s *Service) ResendStalled(ctx context.Context) (count int, err error) {
+	before := s.now().Add(-StalledAfter)
+	for _, resend := range []func(Tx) (int, error){
+		func(tx Tx) (int, error) { return resendAll(ctx, before, tx.LockStalledShops, tx, s.saveAndRequestShop) },
+		func(tx Tx) (int, error) {
+			return resendAll(ctx, before, tx.LockStalledDisplays, tx, s.saveAndRequestDisplay)
+		},
+		func(tx Tx) (int, error) { return resendAll(ctx, before, tx.LockStalledSales, tx, s.saveAndRequestSale) },
+	} {
+		n, err := s.inBatches(ctx, resend)
+		count += n
+		if err != nil {
+			return count, err
+		}
+	}
+	return count, nil
+}
+
+func resendAll[T any](ctx context.Context, before time.Time, lock func(context.Context, time.Time, int) ([]T, error), tx Tx, request func(context.Context, Tx, T) error) (int, error) {
+	stalled, err := lock(ctx, before, batchLimit)
+	if err != nil {
+		return 0, err
+	}
+	for _, item := range stalled {
+		if err := request(ctx, tx, item); err != nil {
+			return 0, err
+		}
+	}
+	return len(stalled), nil
+}

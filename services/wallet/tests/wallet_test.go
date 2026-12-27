@@ -29,7 +29,7 @@ type wallet struct {
 }
 
 func newWallet(t *testing.T, players ...string) wallet {
-	pool := openDatabase(t, "accounts, holds, ledger_entries, outbox, processed_events")
+	pool := openDatabase(t, "accounts, holds, payouts, ledger_entries, outbox, processed_events")
 	if _, err := pool.Exec(t.Context(), "INSERT INTO accounts (kind) VALUES ('operator')"); err != nil {
 		t.Fatal(err)
 	}
@@ -256,6 +256,47 @@ func TestConcurrentSettlements(t *testing.T) {
 	w.sendAll(events...)
 	w.expectAccount("alice", 800, 10)
 	w.expectAccount("bob", 1200, 0)
+}
+
+func payout(id, payee string, amount int) application.InboundEvent {
+	return newEvent("wallet.payout_requested.v1", `{"payoutId":%q,"payeeId":%q,"amount":%d,"purpose":"shop_sale"}`, id, payee, amount)
+}
+
+// 運営からの支払いは、重複配信でも再送でも1回だけ発行し、台帳に用途を残す。
+func TestPayout(t *testing.T) {
+	w := newWallet(t, "alice")
+	id := uuid.New().String()
+	// 別のイベントとしての再送が同時に届いても、1回だけ動く
+	w.sendAll(payout(id, "alice", 200), payout(id, "alice", 200))
+	w.send(payout(id, "alice", 200), payout(uuid.New().String(), "alice", 30))
+	w.expectAccount("alice", 1230, 0)
+	w.expectEvents("wallet.payout_completed.v1", id, 3)
+	if n := count(t, w.pool, "SELECT balance FROM accounts WHERE kind = 'operator'"); n != -1230 {
+		t.Fatalf("operator = %d", n)
+	}
+	_, body := call(t, w.handler, "alice", "GET", "/v1/account/transactions", "")
+	if last := body["transactions"].([]any)[1].(map[string]any); last["amount"] != 200.0 || last["reason"] != "shop_sale" {
+		t.Fatalf("transaction = %v", last)
+	}
+
+	for name, event := range map[string]application.InboundEvent{
+		"条件の違う再送": payout(id, "alice", 201),
+		"口座がない":   payout(uuid.New().String(), "nobody", 1),
+		"0の支払い":   payout(uuid.New().String(), "alice", 0),
+	} {
+		if err := w.service.HandleEvent(t.Context(), event); err == nil {
+			t.Errorf("%s is accepted", name)
+		}
+	}
+	w.expectAccount("alice", 1230, 0)
+
+	// 口座ができた後の再配信で支払う
+	early := payout(uuid.New().String(), "bob", 5)
+	if err := w.service.HandleEvent(t.Context(), early); !errors.Is(err, application.ErrAccountNotFound) {
+		t.Fatalf("got %v", err)
+	}
+	w.send(registered("bob"), early)
+	w.expectAccount("bob", 1005, 0)
 }
 
 func TestTransactions(t *testing.T) {

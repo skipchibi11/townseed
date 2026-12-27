@@ -38,7 +38,7 @@ type ReservationTerms struct {
 	Quantity int64
 }
 
-// Reservation は、用途の決まった在庫。Remainingは、まだ移転も解除もしていない数。
+// Reservation は、用途の決まった在庫。Remainingは、まだ移転も出庫も解除もしていない数。
 type Reservation struct {
 	ReservationTerms
 	Remaining    int64
@@ -121,6 +121,37 @@ func (r *Reservation) Transfer(from, to *Stock, quantity int64) error {
 	}
 	from.OnHand -= quantity
 	from.Reserved -= quantity
+	r.Remaining -= quantity
+	return nil
+}
+
+// ReservedIssue は、引当済みの在庫を減らすこと。
+type ReservedIssue struct {
+	ID          IssueID
+	Reservation ReservationID
+	Quantity    int64
+}
+
+// NewReservedIssue は、条件を確かめて出庫を作る。
+func NewReservedIssue(id IssueID, reservation ReservationID, quantity int64) (ReservedIssue, error) {
+	if id == "" || reservation == "" || quantity < 1 {
+		return ReservedIssue{}, ErrInvalidIssue
+	}
+	return ReservedIssue{id, reservation, quantity}, nil
+}
+
+// Issue は、引当済みの在庫を減らす。
+func (r *Reservation) Issue(stock *Stock, quantity int64) error {
+	switch {
+	case quantity < 1:
+		return ErrInvalidIssue
+	case r.Remaining < quantity: // 断ったか解除した引当の残りは0
+		return ErrInsufficientReservation
+	case !r.holds(*stock) || stock.Reserved < quantity || stock.OnHand < quantity:
+		return ErrInvalidReservation
+	}
+	stock.OnHand -= quantity
+	stock.Reserved -= quantity
 	r.Remaining -= quantity
 	return nil
 }

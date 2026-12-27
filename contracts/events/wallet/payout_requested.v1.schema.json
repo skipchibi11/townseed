@@ -1,0 +1,82 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "wallet.payout_requested.v1",
+  "description": "運営からプレイヤーへ支払う依頼。通貨を発行する。Walletが受け、payout_completedで答える",
+  "type": "object",
+  "required": [
+    "eventId",
+    "eventType",
+    "occurredAt",
+    "aggregateId",
+    "correlationId",
+    "data"
+  ],
+  "properties": {
+    "eventId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "eventType": {
+      "const": "wallet.payout_requested.v1"
+    },
+    "occurredAt": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "aggregateId": {
+      "type": "string"
+    },
+    "correlationId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "data": {
+      "type": "object",
+      "required": [
+        "payoutId",
+        "payeeId",
+        "amount",
+        "purpose"
+      ],
+      "properties": {
+        "payoutId": {
+          "type": "string",
+          "description": "支払いID。依頼元が決める",
+          "format": "uuid"
+        },
+        "payeeId": {
+          "type": "string",
+          "description": "受け取るプレイヤーのID",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "amount": {
+          "type": "integer",
+          "format": "int64",
+          "description": "金額",
+          "minimum": 1
+        },
+        "purpose": {
+          "type": "string",
+          "description": "用途。取引履歴に表示する",
+          "pattern": "^[a-z][a-z_]{0,63}$"
+        }
+      }
+    }
+  },
+  "examples": [
+    {
+      "eventId": "0199f6c2-0000-7000-8000-00000000000a",
+      "eventType": "wallet.payout_requested.v1",
+      "occurredAt": "2026-12-27T13:00:00Z",
+      "aggregateId": "0199f6c2-0000-7000-8000-000000000008",
+      "correlationId": "0199f6c2-0000-7000-8000-00000000000b",
+      "data": {
+        "payoutId": "0199f6c2-0000-7000-8000-000000000008",
+        "payeeId": "alice",
+        "amount": 200,
+        "purpose": "shop_sale"
+      }
+    }
+  ]
+}

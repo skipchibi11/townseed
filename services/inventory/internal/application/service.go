@@ -38,6 +38,9 @@ type Tx interface {
 	// FindIssue は、断ったものも含めて出庫を返す。なければfalseを返す。
 	FindIssue(ctx context.Context, id domain.IssueID) (domain.Issue, bool, error)
 	AddIssue(ctx context.Context, issue domain.Issue) error
+	// FindReservedIssue は、引当済みの在庫の出庫がなければfalseを返す。
+	FindReservedIssue(ctx context.Context, id domain.IssueID) (domain.ReservedIssue, bool, error)
+	AddReservedIssue(ctx context.Context, issue domain.ReservedIssue) error
 	// FindReceipt は、入庫がなければfalseを返す。
 	FindReceipt(ctx context.Context, id domain.ReceiptID) (domain.Receipt, bool, error)
 	AddReceipt(ctx context.Context, receipt domain.Receipt) error
@@ -115,6 +118,10 @@ func (s *Service) HandleEvent(ctx context.Context, event InboundEvent) error {
 	case "inventory.issue_requested.v1":
 		return handle(ctx, s, event, func(tx Tx, data issueRequestedData) error {
 			return s.issue(ctx, tx, event, data)
+		})
+	case "inventory.reserved_issue_requested.v1":
+		return handle(ctx, s, event, func(tx Tx, data reservedIssueRequestedData) error {
+			return s.issueReserved(ctx, tx, event, data)
 		})
 	case "inventory.receipt_requested.v1":
 		return handle(ctx, s, event, func(tx Tx, data receiptRequestedData) error {

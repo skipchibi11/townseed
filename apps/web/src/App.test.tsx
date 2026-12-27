@@ -35,6 +35,8 @@ beforeEach(() => {
         ],
       },
     }),
+    "GET /api/shop/v1/shops": () => ({ body: { gameTime: { seconds: 0, rate: 24 }, price: 200, shelves: 3, dailyDemand: 5, shops: [] } }),
+    "GET /api/shop/v1/goods": () => ({ body: { goods: [{ item: "flour", basePrice: 22 }, { item: "bread", basePrice: 40 }] } }),
     "GET /api/farm/v1/crops": () => ({
       body: { crops: [{ id: "wheat", growthDays: 5, produce: 9, seeds: 1 }, { id: "tomato", growthDays: 4, produce: 7, seeds: 1 }] },
     }),
@@ -162,7 +164,7 @@ test("選んだ区画の畑を操作する", async () => {
 
 test.each([
   ["農地", "farmland", "畑を作る"],
-  ["商工業地", "business", "加工場を置くと、作物から加工品を作れます。店舗は、まだ設置できません"],
+  ["商工業地", "business", "加工場を置くと、作物から加工品を作れます"],
 ])("区画を%sとして購入し、結果を表示する", async (name, use, shown) => {
   let bought = false;
   routes["GET /api/land/v1/parcels"] = () => ({
@@ -257,6 +259,87 @@ test("Productionに接続できなくても、ほかは操作できる", async (
 
   expect(screen.getByText("加工場の情報を取得できません")).toBeTruthy();
   expect(button("市場")).toBeTruthy();
+});
+
+const shop = { id: "s", parcelId: "shop", price: 200, status: "ready", cancelReason: null, displays: [] as object[] };
+const display = { id: "d", shopId: "s", shelf: 1, item: "bread", unitPrice: 38, quantity: 12, remaining: 7, status: "open", rejectReason: null };
+
+/** 商工業地を選んだ状態にし、サーバーが返す店舗を入れ替える関数を返す。 */
+async function openShop(first: object | null) {
+  let current = first;
+  routes["GET /api/shop/v1/shops"] = () => ({
+    body: { gameTime: { seconds: 0, rate: 24 }, price: 200, shelves: 3, dailyDemand: 5, shops: current ? [current] : [] },
+  });
+  await openWorkshop(null);
+  return (next: object) => {
+    current = next;
+  };
+}
+
+test("店舗を設置する", async () => {
+  const change = await openShop(null);
+  routes["POST /api/shop/v1/shops"] = (init) => {
+    expect(JSON.parse(String(init.body))).toEqual({ parcelId: "shop" });
+    change({ ...shop, status: "paying" });
+    return { status: 202, body: { ...shop, status: "pending" } };
+  };
+
+  fireEvent.click(button("200シードで店舗を設置する"));
+
+  expect(await screen.findByRole("button", { name: "棚3に並べる" })).toBeTruthy(); // 支払いの完了を待たずに使える
+  expect(screen.getByText(/棚ごとに5個まで買います。次は約1時間後です/)).toBeTruthy();
+});
+
+test("基準価格と在庫の範囲で、空いた棚に並べる", async () => {
+  routes["GET /api/inventory/v1/stocks"] = () => ({
+    body: { stocks: [{ item: "bread", onHand: 12, reserved: 4, available: 8 }, { item: "wheat", onHand: 9, reserved: 0, available: 9 }] },
+  });
+  const change = await openShop(shop);
+  routes["POST /api/shop/v1/shops/s/displays"] = (init) => {
+    expect(JSON.parse(String(init.body))).toEqual({ shelf: 2, item: "bread", unitPrice: 38, quantity: 8 });
+    const placed = { ...display, shelf: 2, quantity: 8, remaining: 8, status: "reserving" };
+    change({ ...shop, displays: [placed] });
+    return { status: 202, body: placed };
+  };
+
+  fireEvent.click(button("棚2に並べる"));
+  expect([...(screen.getByLabelText("並べる物") as HTMLSelectElement).options].map((o) => o.value)).toEqual(["bread"]);
+  const price = screen.getByLabelText("1個の価格（40シードまで）");
+  const quantity = screen.getByLabelText("並べる数（8個まで）") as HTMLInputElement;
+  expect(quantity.value).toBe("8");
+  fireEvent.change(price, { target: { value: "41" } });
+  expect(button("並べる").disabled).toBe(true);
+  fireEvent.change(price, { target: { value: "38" } });
+  fireEvent.change(quantity, { target: { value: "9" } });
+  expect(button("並べる").disabled).toBe(true);
+  fireEvent.change(quantity, { target: { value: "8" } });
+  fireEvent.click(button("並べる"));
+
+  expect(await screen.findByText("パン8個の在庫を確認しています")).toBeTruthy();
+  expect(screen.queryByLabelText("並べる物")).toBeNull();
+});
+
+test("売れ行きを示し、販売中の棚を取り下げる", async () => {
+  const change = await openShop({ ...shop, displays: [display, { ...display, id: "d2", shelf: 2, remaining: 0, status: "sold_out" }] });
+  routes["POST /api/shop/v1/displays/d/withdrawal"] = () => {
+    change({ ...shop, displays: [{ ...display, status: "withdrawn" }] });
+    return { status: 202, body: { ...display, status: "withdrawing" } };
+  };
+
+  expect(screen.getByText("パン 1個38シード、残り7個（5個売れました）")).toBeTruthy();
+  expect(screen.getByText("空いています。パン12個が完売しました")).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "棚1に並べる" })).toBeNull();
+  fireEvent.click(button("棚1を取り下げる"));
+
+  expect(await screen.findByText("空いています。パンは5個売れ、残りを在庫に戻しました")).toBeTruthy();
+});
+
+test("Shopに接続できなくても、加工場は操作できる", async () => {
+  routes["GET /api/shop/v1/goods"] = () => ({ status: 503, body: null });
+  await openWorkshop(workshop);
+
+  expect(screen.getByText("店舗の情報を取得できません")).toBeTruthy();
+  expect(screen.getByLabelText("作る物")).toBeTruthy();
 });
 
 test("残高が足りない区画は購入できない", async () => {

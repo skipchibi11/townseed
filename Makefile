@@ -1,7 +1,7 @@
 # .env があれば、Composeと同じ値を結合テストでも使う
 -include .env
 
-SERVICES := player land inventory farm wallet market production
+SERVICES := player land inventory farm wallet market production shop
 POSTGRES_PORT ?= 5432
 CREATE_DATABASES := exec -T postgres sh /docker-entrypoint-initdb.d/01-create-service-databases.sh
 E2E_COMPOSE := docker compose --project-name townseed-e2e --env-file tests/e2e/e2e.env
@@ -55,6 +55,7 @@ integration-farm: DB_PASSWORD = $(FARM_DB_PASSWORD)
 integration-wallet: DB_PASSWORD = $(WALLET_DB_PASSWORD)
 integration-market: DB_PASSWORD = $(MARKET_DB_PASSWORD)
 integration-production: DB_PASSWORD = $(PRODUCTION_DB_PASSWORD)
+integration-shop: DB_PASSWORD = $(SHOP_DB_PASSWORD)
 $(SERVICES:%=integration-%): integration-%:
 	@cd services/$* && TEST_DATABASE_URL='postgres://$*:$(DB_PASSWORD)@127.0.0.1:$(POSTGRES_PORT)/$*_test?sslmode=disable' \
 		go test -race -count=1 -tags integration ./tests/

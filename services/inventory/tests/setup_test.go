@@ -19,7 +19,7 @@ import (
 	"github.com/townseed/townseed/services/inventory/internal/infrastructure/persistence"
 )
 
-const allTables = "stocks, stock_movements, reservations, transfers, issues, receipts, starter_grants, outbox, processed_events"
+const allTables = "stocks, stock_movements, reservations, transfers, reserved_issues, issues, receipts, starter_grants, outbox, processed_events"
 
 // openDatabase はテスト専用のデータベースを最新の構造にし、データを空にする。
 func openDatabase(t *testing.T, tables string) *pgxpool.Pool {
@@ -78,7 +78,7 @@ func count(t *testing.T, pool *pgxpool.Pool, query string, args ...any) int {
 
 // サービスのロールは、ほかのサービスのデータベースに接続できてはならない。
 func TestCannotConnectToOtherServices(t *testing.T) {
-	for _, database := range []string{"postgres", "player", "land", "inventory", "farm", "wallet", "market", "production"} {
+	for _, database := range []string{"postgres", "player", "land", "inventory", "farm", "wallet", "market", "production", "shop"} {
 		if database == "inventory" {
 			continue
 		}

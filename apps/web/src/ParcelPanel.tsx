@@ -1,6 +1,7 @@
 import { useState } from "react";
 import type { Crop, LandUse, Parcel, Stock } from "./api";
 import { cropNames, fieldLook, formatMoney, formatRemaining, growth, itemName, landUseNames } from "./game";
+import { ShopPanel, shopSummary } from "./ShopPanel";
 import type { Town, useTown } from "./useTown";
 import { WorkshopPanel, workshopSummary } from "./WorkshopPanel";
 
@@ -9,7 +10,11 @@ type Props = {
   now: number;
   parcel: Parcel | undefined;
   onSelect: (id: string) => void;
-  actions: Pick<ReturnType<typeof useTown>, "busy" | "createField" | "plant" | "harvest" | "purchaseParcel" | "installWorkshop" | "startRun">;
+  actions: Pick<
+    ReturnType<typeof useTown>,
+    | "busy" | "createField" | "plant" | "harvest" | "purchaseParcel"
+    | "installWorkshop" | "startRun" | "installShop" | "placeDisplay" | "withdrawDisplay"
+  >;
 };
 
 export function ParcelPanel({ town, now, parcel, onSelect, actions }: Props) {
@@ -23,7 +28,16 @@ export function ParcelPanel({ town, now, parcel, onSelect, actions }: Props) {
         {parcel?.ownership === "other" && <p>ほかのプレイヤーの区画です</p>}
         {parcel?.ownership === "none" && <Unowned key={parcel.id} town={town} parcel={parcel} actions={actions} />}
         {parcel?.ownership === "mine" && parcel.use === "business" && (
-          <WorkshopPanel key={parcel.id} town={town} now={now} parcel={parcel} actions={actions} />
+          <div className="facilities" key={parcel.id}>
+            <section>
+              <h3>加工場</h3>
+              <WorkshopPanel town={town} now={now} parcel={parcel} actions={actions} />
+            </section>
+            <section>
+              <h3>店舗</h3>
+              <ShopPanel town={town} now={now} parcel={parcel} actions={actions} />
+            </section>
+          </div>
         )}
         {parcel?.ownership === "mine" && parcel.use !== "business" && <Farming town={town} now={now} parcel={parcel} actions={actions} />}
       </section>
@@ -49,7 +63,7 @@ export function ParcelPanel({ town, now, parcel, onSelect, actions }: Props) {
             {town.stocks.map((s) => (
               <li key={s.item}>
                 <span>{itemName(s.item)}</span>
-                <span>{s.available.toLocaleString("ja-JP")}{s.reserved > 0 && <small>（ほかに出品中 {s.reserved.toLocaleString("ja-JP")}）</small>}</span>
+                <span>{s.available.toLocaleString("ja-JP")}{s.reserved > 0 && <small>（ほかに販売中 {s.reserved.toLocaleString("ja-JP")}）</small>}</span>
               </li>
             ))}
           </ul>
@@ -60,14 +74,14 @@ export function ParcelPanel({ town, now, parcel, onSelect, actions }: Props) {
 }
 
 function summary(town: Town, parcel: Parcel, now: number): string {
-  if (parcel.use === "business") return workshopSummary(town, parcel, now);
+  if (parcel.use === "business") return [workshopSummary(town, parcel, now), shopSummary(town, parcel)].filter(Boolean).join("、") || "商工業地";
   const planting = town.fields.find((f) => f.parcelId === parcel.id)?.planting;
   if (planting?.status === "growing") return `${cropNames[planting.crop]} ${formatRemaining(planting, now, town.gameTime.rate)}`;
   if (planting) return `${cropNames[planting.crop]} 準備中`;
   return fieldLook(town.fields.find((f) => f.parcelId === parcel.id), now) === "owned" ? "畑なし" : "何も植えていません";
 }
 
-const useNotes: Record<LandUse, string> = { farmland: "畑を作れます", business: "加工場を設置できます。店舗は準備中です" };
+const useNotes: Record<LandUse, string> = { farmland: "畑を作れます", business: "加工場と店舗を設置できます" };
 
 type DetailProps = { town: Town; parcel: Parcel; actions: Props["actions"] };
 
@@ -128,7 +142,7 @@ function Farming({ town, now, parcel, actions }: DetailProps & { now: number }) 
   );
 }
 
-/** 植えられる種の数。出品中の種は使えない。 */
+/** 植えられる種の数。販売中の種は使えない。 */
 function seedsOf(stocks: Stock[], crop: Crop): number {
   return stocks.find((s) => s.item === `${crop.id}_seed`)?.available ?? 0;
 }

@@ -76,7 +76,7 @@ func count(t *testing.T, pool *pgxpool.Pool, query string, args ...any) int {
 
 // サービスのロールは、ほかのサービスのデータベースに接続できてはならない。
 func TestCannotConnectToOtherServices(t *testing.T) {
-	for _, database := range []string{"postgres", "player", "land", "inventory", "farm", "wallet", "market", "production"} {
+	for _, database := range []string{"postgres", "player", "land", "inventory", "farm", "wallet", "market", "production", "shop"} {
 		if database == "production" {
 			continue
 		}

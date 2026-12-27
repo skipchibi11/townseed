@@ -1,0 +1,181 @@
+package persistence
+
+import (
+	"context"
+	"errors"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+
+	"github.com/townseed/townseed/services/shop/internal/application"
+	"github.com/townseed/townseed/services/shop/internal/domain"
+)
+
+const (
+	shopColumns    = "id::text, parcel_id::text, player_id, price, status, cancel_reason"
+	displayColumns = "id::text, shop_id::text, player_id, shelf, item_id, unit_price, quantity, remaining, status, reject_reason, visited_date"
+	selectShop     = "SELECT " + shopColumns + " FROM shops "
+	selectDisplay  = "SELECT " + displayColumns + " FROM displays "
+	selectSale     = "SELECT id::text, display_id::text, player_id, quantity, total, date, status FROM sales "
+)
+
+func many[T any](rows pgx.Rows, err error) ([]T, error) {
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, pgx.RowToStructByPos[T])
+}
+
+// one は1行を返す。なければnotFoundを返す。
+func one[T any](notFound error) func(pgx.Rows, error) (T, error) {
+	return func(rows pgx.Rows, err error) (T, error) {
+		if err != nil {
+			var zero T
+			return zero, err
+		}
+		value, err := pgx.CollectExactlyOneRow(rows, pgx.RowToStructByPos[T])
+		if errors.Is(err, pgx.ErrNoRows) {
+			err = notFound
+		}
+		return value, err
+	}
+}
+
+var (
+	oneParcel  = one[domain.Parcel](domain.ErrParcelNotFound)
+	oneShop    = one[domain.Shop](domain.ErrShopNotFound)
+	oneDisplay = one[domain.Display](domain.ErrDisplayNotFound)
+	oneSale    = one[domain.Sale](domain.ErrSaleNotFound)
+)
+
+func (s *Store) ListShops(ctx context.Context, player domain.PlayerID) ([]application.ShopState, error) {
+	// IDは受け付けた順に大きくなる
+	shops, err := many[domain.Shop](s.pool.Query(ctx, "SELECT DISTINCT ON (parcel_id) "+shopColumns+
+		" FROM shops WHERE player_id = $1 ORDER BY parcel_id, id DESC", player))
+	if err != nil {
+		return nil, err
+	}
+	states := make([]application.ShopState, len(shops))
+	ids := make([]string, len(shops))
+	for i, shop := range shops {
+		states[i].Shop, ids[i] = shop, string(shop.ID)
+	}
+	displays, err := many[domain.Display](s.pool.Query(ctx, "SELECT DISTINCT ON (shop_id, shelf) "+displayColumns+
+		" FROM displays WHERE shop_id = ANY($1::uuid[]) ORDER BY shop_id, shelf, id DESC", ids))
+	if err != nil {
+		return nil, err
+	}
+	for _, display := range displays {
+		for i := range states {
+			if states[i].Shop.ID == display.Shop {
+				states[i].Displays = append(states[i].Displays, display)
+			}
+		}
+	}
+	return states, nil
+}
+
+func (t transaction) exists(ctx context.Context, query string, args ...any) (exists bool, err error) {
+	err = t.tx.QueryRow(ctx, "SELECT EXISTS ("+query+")", args...).Scan(&exists)
+	return exists, err
+}
+
+func (t transaction) SaveParcel(ctx context.Context, p domain.Parcel, version int64) error {
+	_, err := t.tx.Exec(ctx, `INSERT INTO parcels (id, owner_id, business, version) VALUES ($1, $2, $3, $4)
+		ON CONFLICT (id) DO UPDATE SET owner_id = excluded.owner_id, business = excluded.business, version = excluded.version
+		WHERE parcels.version < excluded.version`, p.ID, p.Owner, p.Business, version)
+	return err
+}
+
+func (t transaction) LockParcel(ctx context.Context, id domain.ParcelID) (domain.Parcel, error) {
+	return oneParcel(t.tx.Query(ctx, "SELECT id::text, owner_id, business FROM parcels WHERE id = $1 FOR UPDATE", id))
+}
+
+func (t transaction) HasShop(ctx context.Context, parcel domain.ParcelID) (bool, error) {
+	return t.exists(ctx, "SELECT 1 FROM shops WHERE parcel_id = $1 AND status <> 'cancelled'", parcel)
+}
+
+func (t transaction) FindShopByKey(ctx context.Context, player domain.PlayerID, key string) (domain.Shop, error) {
+	return oneShop(t.tx.Query(ctx, selectShop+"WHERE player_id = $1 AND idempotency_key = $2", player, key))
+}
+
+func (t transaction) LockShop(ctx context.Context, id domain.ShopID) (domain.Shop, error) {
+	return oneShop(t.tx.Query(ctx, selectShop+"WHERE id = $1 FOR UPDATE", id))
+}
+
+func (t transaction) LockStalledShops(ctx context.Context, before time.Time, limit int) ([]domain.Shop, error) {
+	return many[domain.Shop](t.tx.Query(ctx, selectShop+`WHERE status IN ('pending', 'paying') AND requested_at <= $1
+		ORDER BY requested_at LIMIT $2 FOR UPDATE SKIP LOCKED`, before, limit))
+}
+
+func (t transaction) AddShop(ctx context.Context, s domain.Shop, key string, requestedAt time.Time) error {
+	_, err := t.tx.Exec(ctx, `INSERT INTO shops (id, parcel_id, player_id, idempotency_key, price, status, cancel_reason, requested_at)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`, s.ID, s.Parcel, s.Owner, key, s.Price, s.Status, s.CancelReason, requestedAt)
+	return err
+}
+
+func (t transaction) SaveShop(ctx context.Context, s domain.Shop, requestedAt time.Time) error {
+	_, err := t.tx.Exec(ctx, "UPDATE shops SET status = $2, cancel_reason = $3, requested_at = $4 WHERE id = $1",
+		s.ID, s.Status, s.CancelReason, requestedAt)
+	return err
+}
+
+func (t transaction) IsOccupied(ctx context.Context, shop domain.ShopID, shelf int64) (bool, error) {
+	return t.exists(ctx, "SELECT 1 FROM displays WHERE shop_id = $1 AND shelf = $2 AND status IN ('reserving', 'open', 'withdrawing')", shop, shelf)
+}
+
+func (t transaction) FindDisplayByKey(ctx context.Context, player domain.PlayerID, key string) (domain.Display, error) {
+	return oneDisplay(t.tx.Query(ctx, selectDisplay+"WHERE player_id = $1 AND idempotency_key = $2", player, key))
+}
+
+func (t transaction) LockDisplay(ctx context.Context, id domain.DisplayID) (domain.Display, error) {
+	return oneDisplay(t.tx.Query(ctx, selectDisplay+"WHERE id = $1 FOR UPDATE", id))
+}
+
+func (t transaction) LockVisitableDisplays(ctx context.Context, today int64, limit int) ([]domain.Display, error) {
+	return many[domain.Display](t.tx.Query(ctx, selectDisplay+`WHERE status = 'open' AND remaining > 0 AND visited_date < $1
+		ORDER BY visited_date LIMIT $2 FOR UPDATE SKIP LOCKED`, today, limit))
+}
+
+func (t transaction) LockStalledDisplays(ctx context.Context, before time.Time, limit int) ([]domain.Display, error) {
+	return many[domain.Display](t.tx.Query(ctx, selectDisplay+`WHERE requested_at <= $1 AND (status = 'reserving' OR (status = 'withdrawing'
+			AND NOT EXISTS (SELECT 1 FROM sales WHERE display_id = displays.id AND sales.status = 'issuing')))
+		ORDER BY requested_at LIMIT $2 FOR UPDATE SKIP LOCKED`, before, limit))
+}
+
+func (t transaction) AddDisplay(ctx context.Context, d domain.Display, key string, requestedAt time.Time) error {
+	_, err := t.tx.Exec(ctx, `INSERT INTO displays (id, shop_id, player_id, idempotency_key, shelf, item_id, unit_price, quantity, remaining, status, reject_reason, visited_date, requested_at)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)`,
+		d.ID, d.Shop, d.Player, key, d.Shelf, d.Item, d.UnitPrice, d.Quantity, d.Remaining, d.Status, d.RejectReason, d.VisitedDate, requestedAt)
+	return err
+}
+
+func (t transaction) SaveDisplay(ctx context.Context, d domain.Display, requestedAt time.Time) error {
+	_, err := t.tx.Exec(ctx, "UPDATE displays SET remaining = $2, status = $3, reject_reason = $4, visited_date = $5, requested_at = $6 WHERE id = $1",
+		d.ID, d.Remaining, d.Status, d.RejectReason, d.VisitedDate, requestedAt)
+	return err
+}
+
+func (t transaction) HasIssuingSale(ctx context.Context, display domain.DisplayID) (bool, error) {
+	return t.exists(ctx, "SELECT 1 FROM sales WHERE display_id = $1 AND status = 'issuing'", display)
+}
+
+func (t transaction) LockSale(ctx context.Context, id domain.SaleID) (domain.Sale, error) {
+	return oneSale(t.tx.Query(ctx, selectSale+"WHERE id = $1 FOR UPDATE", id))
+}
+
+func (t transaction) LockStalledSales(ctx context.Context, before time.Time, limit int) ([]domain.Sale, error) {
+	return many[domain.Sale](t.tx.Query(ctx, selectSale+`WHERE status IN ('issuing', 'paying') AND requested_at <= $1
+		ORDER BY requested_at LIMIT $2 FOR UPDATE SKIP LOCKED`, before, limit))
+}
+
+func (t transaction) AddSale(ctx context.Context, s domain.Sale, requestedAt time.Time) error {
+	_, err := t.tx.Exec(ctx, `INSERT INTO sales (id, display_id, player_id, quantity, total, date, status, requested_at)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`, s.ID, s.Display, s.Player, s.Quantity, s.Total, s.Date, s.Status, requestedAt)
+	return err
+}
+
+func (t transaction) SaveSale(ctx context.Context, s domain.Sale, requestedAt time.Time) error {
+	_, err := t.tx.Exec(ctx, "UPDATE sales SET status = $2, requested_at = $3 WHERE id = $1", s.ID, s.Status, requestedAt)
+	return err
+}
