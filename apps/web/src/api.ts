@@ -4,12 +4,16 @@ export type CropId = "carrot" | "potato" | "tomato" | "wheat" | "strawberry";
 
 export type Crop = { id: CropId; growthDays: number; produce: number; seeds: number };
 
+export type LandUse = "farmland" | "business";
+
 export type Parcel = {
   id: string;
   x: number;
   y: number;
   terrain: "plain" | "water";
   ownership: "none" | "mine" | "other";
+  /** 用途。所有者がいない区画ではnull。 */
+  use: LandUse | null;
   /** 運営の販売価格。今は購入できない区画ではnull。 */
   price: number | null;
 };
@@ -17,6 +21,7 @@ export type Parcel = {
 export type ParcelPurchase = {
   id: string;
   parcelId: string;
+  use: LandUse;
   price: number;
   status: "pending" | "paying" | "completed" | "cancelled";
   cancelReason: "insufficient_funds" | "account_not_found" | null;
@@ -118,7 +123,8 @@ export function createApi(token: string) {
     createField: (parcelId: string) => call<Field>("POST", "/farm/v1/fields", { parcelId }),
     plant: (fieldId: string, crop: CropId, key: string) => post<Planting>(`/farm/v1/fields/${fieldId}/plantings`, key, { crop }),
     harvest: (plantingId: string) => call<Planting>("POST", `/farm/v1/plantings/${plantingId}/harvest`),
-    purchaseParcel: (parcelId: string, key: string) => post<ParcelPurchase>(`/land/v1/parcels/${parcelId}/purchases`, key),
+    purchaseParcel: (parcelId: string, use: LandUse, key: string) =>
+      post<ParcelPurchase>(`/land/v1/parcels/${parcelId}/purchases`, key, { use }),
     purchase: (id: string) => call<ParcelPurchase>("GET", `/land/v1/purchases/${id}`),
     /** 登録の直後で、口座がまだなければnull。 */
     async account(): Promise<Account | null> {

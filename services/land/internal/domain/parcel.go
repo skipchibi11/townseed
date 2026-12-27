@@ -14,11 +14,18 @@ type (
 	ParcelID string
 	PlayerID string
 	Terrain  string
+	// LandUse は、所有者が決まるときに選ぶ使い方。後から変えられない。
+	LandUse string
 )
 
 const (
 	Plain Terrain = "plain"
 	Water Terrain = "water"
+)
+
+const (
+	Farmland LandUse = "farmland" // 農地
+	Business LandUse = "business" // 商工業地
 )
 
 type Parcel struct {
@@ -27,12 +34,13 @@ type Parcel struct {
 	Terrain Terrain
 	Starter bool // 初期付与に使う区画か
 	Owner   PlayerID
+	Use     LandUse // 所有者がいなければ空
 	Version int64
 
 	InPurchase bool // 購入の手続き中か
 }
 
-// GrantTo は、所有者のいない初期付与用の区画をプレイヤーに渡す。
+// GrantTo は、所有者のいない初期付与用の区画をプレイヤーに、農地として渡す。
 func (p *Parcel) GrantTo(player PlayerID) error {
 	if p.Terrain != Plain || !p.Starter {
 		return ErrNotGrantable
@@ -40,7 +48,7 @@ func (p *Parcel) GrantTo(player PlayerID) error {
 	if p.Owner != "" {
 		return ErrParcelOwned
 	}
-	p.Owner = player
+	p.Owner, p.Use = player, Farmland
 	p.Version++
 	return nil
 }

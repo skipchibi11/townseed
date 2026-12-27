@@ -42,7 +42,7 @@ type holdRejectedData struct {
 
 // PurchaseParcel は区画の購入を受け付ける。所有者は、Walletが代金を確保した後に変わる。
 // 同じキーでの再送には、最初に受け付けた購入を返す。
-func (s *Service) PurchaseParcel(ctx context.Context, buyer domain.PlayerID, parcelID domain.ParcelID, key string) (purchase domain.ParcelPurchase, err error) {
+func (s *Service) PurchaseParcel(ctx context.Context, buyer domain.PlayerID, parcelID domain.ParcelID, use domain.LandUse, key string) (purchase domain.ParcelPurchase, err error) {
 	err = s.store.InTx(ctx, func(tx Tx) error {
 		parcel, err := tx.LockParcel(ctx, parcelID)
 		if err != nil {
@@ -53,13 +53,13 @@ func (s *Service) PurchaseParcel(ctx context.Context, buyer domain.PlayerID, par
 			return err
 		}
 		if found {
-			if existing.Parcel != parcelID {
+			if existing.Parcel != parcelID || existing.Use != use {
 				return ErrKeyReused
 			}
 			purchase = existing
 			return nil
 		}
-		if purchase, err = parcel.StartPurchase(domain.PurchaseID(uuid.NewV7().String()), buyer); err != nil {
+		if purchase, err = parcel.StartPurchase(domain.PurchaseID(uuid.NewV7().String()), buyer, use); err != nil {
 			return err
 		}
 		if err := tx.AddPurchase(ctx, purchase, key, s.now()); err != nil {

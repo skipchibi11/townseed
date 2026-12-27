@@ -1,4 +1,4 @@
-import type { CropId, Field, GameTime, Listing, Order, Planting, Transaction } from "./api";
+import type { CropId, Field, GameTime, LandUse, Listing, Order, Planting, Transaction } from "./api";
 
 export const DAY = 24 * 60 * 60;
 
@@ -9,6 +9,8 @@ export const cropNames: Record<CropId, string> = {
   wheat: "小麦",
   strawberry: "イチゴ",
 };
+
+export const landUseNames: Record<LandUse, string> = { farmland: "農地", business: "商工業地" };
 
 export function itemName(item: string): string {
   const crop = item.replace(/_seed$/, "") as CropId;

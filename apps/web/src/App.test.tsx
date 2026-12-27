@@ -11,14 +11,14 @@ vi.mock("./TownMap", () => ({
 
 type Handler = (init: RequestInit) => { status?: number; body: unknown };
 let routes: Record<string, Handler>;
-let requests: { route: string; key: string | null }[];
+let requests: { route: string; key: string | null; body?: unknown }[];
 
 beforeEach(() => {
   requests = [];
   routes = {
     "POST /api/devidp/token": () => ({ body: { token: "t" } }),
     "GET /api/player/v1/players/me": () => ({ body: { id: "dev-a", displayName: "たね" } }),
-    "GET /api/land/v1/parcels": () => ({ body: { parcels: [{ id: "parcel", x: 0, y: 0, terrain: "plain", ownership: "mine", price: null }] } }),
+    "GET /api/land/v1/parcels": () => ({ body: { parcels: [{ id: "parcel", x: 0, y: 0, terrain: "plain", ownership: "mine", use: "farmland", price: null }] } }),
     "GET /api/inventory/v1/stocks": () => ({ body: { stocks: [{ item: "wheat_seed", onHand: 3, reserved: 0, available: 3 }] } }),
     "GET /api/wallet/v1/account": () => ({ body: { balance: 1000, held: 0, available: 1000 } }),
     "GET /api/wallet/v1/account/transactions": () => ({ body: { transactions: [], nextBefore: null } }),
@@ -35,7 +35,7 @@ beforeEach(() => {
   };
   vi.stubGlobal("fetch", async (url: string, init: RequestInit = {}) => {
     const route = `${init.method ?? "GET"} ${url}`;
-    requests.push({ route, key: new Headers(init.headers).get("Idempotency-Key") });
+    requests.push({ route, key: new Headers(init.headers).get("Idempotency-Key"), body: init.body });
     const handler = routes[route];
     if (!handler) throw new TypeError(`unexpected request: ${route}`);
     const { status = 200, body } = handler(init);
@@ -151,23 +151,34 @@ test("選んだ区画の畑を操作する", async () => {
   await waitFor(() => expect(requests.some((r) => r.route === route)).toBe(true));
 });
 
-test("区画を購入し、結果を表示する", async () => {
-  let ownership = "none";
+test.each([
+  ["農地", "farmland", "畑を作る"],
+  ["商工業地", "business", "商工業地です。加工場と店舗は、まだ設置できません"],
+])("区画を%sとして購入し、結果を表示する", async (name, use, shown) => {
+  let bought = false;
   routes["GET /api/land/v1/parcels"] = () => ({
-    body: { parcels: [{ ...land, id: "parcel", ownership: "mine" }, { ...land, id: "east", ownership, price: ownership === "none" ? 500 : null }] },
+    body: {
+      parcels: [
+        { ...land, id: "parcel", ownership: "mine", use: "farmland" },
+        bought ? { ...land, id: "east", ownership: "mine", use } : { ...land, id: "east", ownership: "none", use: null, price: 500 },
+      ],
+    },
   });
-  const purchase = { id: "buy", parcelId: "east", price: 500, status: "pending", cancelReason: null };
-  routes["POST /api/land/v1/parcels/east/purchases"] = () => ({ status: 202, body: purchase });
-  routes["GET /api/land/v1/purchases/buy"] = () => {
-    ownership = "mine";
-    return { body: { ...purchase, status: "completed" } };
+  const purchase = { id: "buy", parcelId: "east", use, price: 500, status: "pending", cancelReason: null };
+  routes["POST /api/land/v1/parcels/east/purchases"] = () => {
+    bought = true;
+    return { status: 202, body: purchase };
   };
+  routes["GET /api/land/v1/purchases/buy"] = () => ({ body: { ...purchase, status: "completed" } });
   await openTown();
 
   fireEvent.click(button("地図 east sale"));
-  fireEvent.click(button("500シードで購入する"));
+  fireEvent.click(screen.getByLabelText(new RegExp(`^${name}`)));
+  fireEvent.click(button(`${name}として500シードで購入する`));
 
   expect(await screen.findByText("区画を購入しました")).toBeTruthy();
+  expect(await screen.findByText(shown)).toBeTruthy();
+  expect(requests.find((r) => r.route === "POST /api/land/v1/parcels/east/purchases")?.body).toBe(JSON.stringify({ use }));
 });
 
 test("残高が足りない区画は購入できない", async () => {
@@ -177,7 +188,7 @@ test("残高が足りない区画は購入できない", async () => {
 
   fireEvent.click(button("地図 east sale"));
 
-  expect(button("500シードで購入する").disabled).toBe(true);
+  expect(button("農地として500シードで購入する").disabled).toBe(true);
   expect(screen.getByText("残高が足りません")).toBeTruthy();
 });
 

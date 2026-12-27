@@ -53,6 +53,14 @@
           "type": "integer",
           "description": "区画の版",
           "minimum": 1
+        },
+        "use": {
+          "type": "string",
+          "description": "用途。農地か商工業地。ない場合は農地とみなす",
+          "enum": [
+            "farmland",
+            "business"
+          ]
         }
       }
     }
@@ -67,7 +75,8 @@
       "data": {
         "parcelId": "0199f6c2-0000-7000-8000-000000000001",
         "ownerId": "alice",
-        "version": 1
+        "version": 1,
+        "use": "farmland"
       }
     }
   ]

@@ -26,7 +26,7 @@ func TestGrantTo(t *testing.T) {
 			if err != nil && tt.parcel != before {
 				t.Fatal("failed grant changed the parcel")
 			}
-			if err == nil && (tt.parcel.Owner != "alice" || tt.parcel.Version != 1) {
+			if err == nil && (tt.parcel.Owner != "alice" || tt.parcel.Use != Farmland || tt.parcel.Version != 1) {
 				t.Fatalf("got %+v", tt.parcel)
 			}
 		})

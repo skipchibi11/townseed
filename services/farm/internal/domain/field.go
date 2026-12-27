@@ -9,6 +9,7 @@ var (
 	ErrFieldNotFound    = errors.New("field is not found")
 	ErrPlantingNotFound = errors.New("planting is not found")
 	ErrNotCultivator    = errors.New("player does not cultivate this parcel")
+	ErrNotFarmland      = errors.New("parcel is not farmland")
 	ErrFieldOccupied    = errors.New("field already has a planting")
 	ErrNotMature        = errors.New("planting is not mature")
 )

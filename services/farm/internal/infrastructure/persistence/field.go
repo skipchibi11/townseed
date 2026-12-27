@@ -42,16 +42,17 @@ func (s *Store) ListFields(ctx context.Context, cultivator domain.PlayerID) ([]d
 	})
 }
 
-func (t transaction) SaveCultivator(ctx context.Context, parcel domain.ParcelID, cultivator domain.PlayerID, version int64) error {
-	_, err := t.tx.Exec(ctx, `INSERT INTO parcels (id, cultivator_id, version) VALUES ($1, $2, $3)
-		ON CONFLICT (id) DO UPDATE SET cultivator_id = excluded.cultivator_id, version = excluded.version
-		WHERE parcels.version < excluded.version`, parcel, cultivator, version)
+func (t transaction) SaveParcel(ctx context.Context, parcel domain.Parcel, version int64) error {
+	_, err := t.tx.Exec(ctx, `INSERT INTO parcels (id, cultivator_id, arable, version) VALUES ($1, $2, $3, $4)
+		ON CONFLICT (id) DO UPDATE SET cultivator_id = excluded.cultivator_id, arable = excluded.arable, version = excluded.version
+		WHERE parcels.version < excluded.version`, parcel.ID, parcel.Cultivator, parcel.Arable, version)
 	return err
 }
 
-func (t transaction) FindCultivator(ctx context.Context, parcel domain.ParcelID) (cultivator domain.PlayerID, err error) {
-	err = t.tx.QueryRow(ctx, "SELECT cultivator_id FROM parcels WHERE id = $1", parcel).Scan(&cultivator)
-	return cultivator, notFoundAs(err, domain.ErrParcelNotFound)
+func (t transaction) FindParcel(ctx context.Context, id domain.ParcelID) (domain.Parcel, error) {
+	parcel := domain.Parcel{ID: id}
+	err := t.tx.QueryRow(ctx, "SELECT cultivator_id, arable FROM parcels WHERE id = $1", id).Scan(&parcel.Cultivator, &parcel.Arable)
+	return parcel, notFoundAs(err, domain.ErrParcelNotFound)
 }
 
 func (t transaction) AddField(ctx context.Context, id domain.FieldID, parcel domain.ParcelID) (bool, error) {

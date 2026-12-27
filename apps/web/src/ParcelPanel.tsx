@@ -1,5 +1,6 @@
-import type { Crop, Parcel, Stock } from "./api";
-import { cropNames, fieldLook, formatMoney, formatRemaining, growth, itemName } from "./game";
+import { useState } from "react";
+import type { Crop, LandUse, Parcel, Stock } from "./api";
+import { cropNames, fieldLook, formatMoney, formatRemaining, growth, itemName, landUseNames } from "./game";
 import type { Town, useTown } from "./useTown";
 
 type Props = {
@@ -19,8 +20,9 @@ export function ParcelPanel({ town, now, parcel, onSelect, actions }: Props) {
         <h2>{parcel?.ownership === "mine" ? "あなたの区画" : "区画"}</h2>
         {mine.length === 0 && <p>区画を準備しています</p>}
         {parcel?.ownership === "other" && <p>ほかのプレイヤーの区画です</p>}
-        {parcel?.ownership === "none" && <Unowned town={town} parcel={parcel} actions={actions} />}
-        {parcel?.ownership === "mine" && <Farming town={town} now={now} parcel={parcel} actions={actions} />}
+        {parcel?.ownership === "none" && <Unowned key={parcel.id} town={town} parcel={parcel} actions={actions} />}
+        {parcel?.ownership === "mine" && parcel.use === "business" && <p>商工業地です。加工場と店舗は、まだ設置できません</p>}
+        {parcel?.ownership === "mine" && parcel.use !== "business" && <Farming town={town} now={now} parcel={parcel} actions={actions} />}
       </section>
       {(mine.length > 1 || (mine.length === 1 && parcel?.ownership !== "mine")) && (
         <section>
@@ -55,15 +57,19 @@ export function ParcelPanel({ town, now, parcel, onSelect, actions }: Props) {
 }
 
 function summary(town: Town, parcel: Parcel, now: number): string {
+  if (parcel.use === "business") return landUseNames.business;
   const planting = town.fields.find((f) => f.parcelId === parcel.id)?.planting;
   if (planting?.status === "growing") return `${cropNames[planting.crop]} ${formatRemaining(planting, now, town.gameTime.rate)}`;
   if (planting) return `${cropNames[planting.crop]} 準備中`;
   return fieldLook(town.fields.find((f) => f.parcelId === parcel.id), now) === "owned" ? "畑なし" : "何も植えていません";
 }
 
+const useNotes: Record<LandUse, string> = { farmland: "畑を作れます", business: "加工場と店舗を置けるようになります（準備中）" };
+
 type DetailProps = { town: Town; parcel: Parcel; actions: Props["actions"] };
 
 function Unowned({ town, parcel, actions }: DetailProps) {
+  const [use, setUse] = useState<LandUse>("farmland");
   if (parcel.terrain === "water") return <p>川です</p>;
   if (town.purchasing.includes(parcel.id)) return <p>購入の手続き中です</p>;
   if (parcel.price === null) return <p>今は購入できない区画です</p>;
@@ -71,8 +77,17 @@ function Unowned({ town, parcel, actions }: DetailProps) {
   return (
     <>
       <p>運営が販売している区画です</p>
-      <button type="button" disabled={actions.busy || short} onClick={() => actions.purchaseParcel(parcel.id)}>
-        {formatMoney(parcel.price)}で購入する
+      <fieldset className="uses">
+        <legend>用途（購入後は変えられません）</legend>
+        {(Object.keys(useNotes) as LandUse[]).map((key) => (
+          <label key={key}>
+            <input type="radio" name="use" checked={use === key} onChange={() => setUse(key)} />
+            <span>{landUseNames[key]}<small>{useNotes[key]}</small></span>
+          </label>
+        ))}
+      </fieldset>
+      <button type="button" disabled={actions.busy || short} onClick={() => actions.purchaseParcel(parcel.id, use)}>
+        {landUseNames[use]}として{formatMoney(parcel.price)}で購入する
       </button>
       {town.account && short && <p><small>残高が足りません</small></p>}
     </>

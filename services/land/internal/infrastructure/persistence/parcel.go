@@ -9,10 +9,10 @@ import (
 	"github.com/townseed/townseed/services/land/internal/domain"
 )
 
-const parcelColumns = "id, x, y, terrain, starter, coalesce(owner_id, ''), version"
+const parcelColumns = "id, x, y, terrain, starter, coalesce(owner_id, ''), coalesce(land_use, ''), version"
 
 func scanParcel(row pgx.CollectableRow) (p domain.Parcel, err error) {
-	err = row.Scan(&p.ID, &p.X, &p.Y, &p.Terrain, &p.Starter, &p.Owner, &p.Version)
+	err = row.Scan(&p.ID, &p.X, &p.Y, &p.Terrain, &p.Starter, &p.Owner, &p.Use, &p.Version)
 	return p, err
 }
 
@@ -24,7 +24,7 @@ func (s *Store) ListParcels(ctx context.Context) ([]domain.Parcel, error) {
 		return nil, err
 	}
 	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (p domain.Parcel, err error) {
-		err = row.Scan(&p.ID, &p.X, &p.Y, &p.Terrain, &p.Starter, &p.Owner, &p.Version, &p.InPurchase)
+		err = row.Scan(&p.ID, &p.X, &p.Y, &p.Terrain, &p.Starter, &p.Owner, &p.Use, &p.Version, &p.InPurchase)
 		return p, err
 	})
 }
@@ -59,7 +59,7 @@ func (t transaction) SaveStarterGrant(ctx context.Context, parcel domain.Parcel)
 }
 
 func (t transaction) SaveParcelOwner(ctx context.Context, parcel domain.Parcel) error {
-	_, err := t.tx.Exec(ctx, "UPDATE parcels SET owner_id = $2, version = $3 WHERE id = $1", parcel.ID, parcel.Owner, parcel.Version)
+	_, err := t.tx.Exec(ctx, "UPDATE parcels SET owner_id = $2, land_use = $3, version = $4 WHERE id = $1", parcel.ID, parcel.Owner, parcel.Use, parcel.Version)
 	return err
 }
 

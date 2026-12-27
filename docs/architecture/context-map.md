@@ -71,7 +71,7 @@ flowchart LR
 |---|---|---|
 | 外部IdP → 全サービス | 順応者 | JWTの利用者ID（`sub`）をPlayerIdとして扱う処理を、HTTPの入口に閉じ込める |
 | Player → Land、Inventory、Wallet | 公表された言語 | 登録の事実だけを通知し、付与する内容は受信側が決める |
-| Land → Farm | 公表された言語 | Farmは「所有者」を「耕作できるプレイヤー」に読み替える。将来の賃貸でもFarmの概念は変わらない |
+| Land → Farm | 公表された言語 | Farmは「所有者」を「耕作できるプレイヤー」に、用途を「畑を作れるか」に読み替える。将来の賃貸でもFarmの概念は変わらない |
 | Farm ↔ Inventory | 公表された言語 | Farmの「作物」をInventoryの「品目」に変換する |
 | Land → Wallet | 顧客・供給者 | Landは区画の購入を、Walletの汎用的な確保と支払いに変換する |
 | Market → Inventory、Wallet | 顧客・供給者 | Marketが必要とする操作を、InventoryとWalletが汎用的な引当・確保として提供する |

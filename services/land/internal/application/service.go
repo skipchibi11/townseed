@@ -59,6 +59,7 @@ type registeredData struct {
 type parcelOwnerChangedData struct {
 	ParcelID domain.ParcelID `json:"parcelId"`
 	OwnerID  domain.PlayerID `json:"ownerId"`
+	Use      domain.LandUse  `json:"use"`
 	Version  int64           `json:"version"`
 }
 
@@ -121,5 +122,5 @@ func (s *Service) grantStarterParcel(ctx context.Context, tx Tx, player domain.P
 
 func (s *Service) announceOwner(ctx context.Context, tx Tx, parcel domain.Parcel) error {
 	return tx.AppendEvent(ctx, newEvent(ctx, s.now(), "land.parcel_owner_changed.v1", string(parcel.ID),
-		parcelOwnerChangedData{parcel.ID, parcel.Owner, parcel.Version}))
+		parcelOwnerChangedData{parcel.ID, parcel.Owner, parcel.Use, parcel.Version}))
 }

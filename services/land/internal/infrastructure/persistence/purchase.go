@@ -10,7 +10,7 @@ import (
 	"github.com/townseed/townseed/services/land/internal/domain"
 )
 
-const selectPurchase = "SELECT id::text, parcel_id::text, buyer_id, price, status, cancel_reason FROM parcel_purchases "
+const selectPurchase = "SELECT id::text, parcel_id::text, buyer_id, land_use, price, status, cancel_reason FROM parcel_purchases "
 
 // purchaseOf は1件の購入を返す。なければErrPurchaseNotFoundを返す。
 func purchaseOf(rows pgx.Rows, err error) (domain.ParcelPurchase, error) {
@@ -50,8 +50,8 @@ func (t transaction) LockStalledPurchases(ctx context.Context, before time.Time,
 }
 
 func (t transaction) AddPurchase(ctx context.Context, p domain.ParcelPurchase, key string, requestedAt time.Time) error {
-	_, err := t.tx.Exec(ctx, `INSERT INTO parcel_purchases (id, parcel_id, buyer_id, idempotency_key, price, status, cancel_reason, requested_at)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`, p.ID, p.Parcel, p.Buyer, key, p.Price, p.Status, p.CancelReason, requestedAt)
+	_, err := t.tx.Exec(ctx, `INSERT INTO parcel_purchases (id, parcel_id, buyer_id, land_use, idempotency_key, price, status, cancel_reason, requested_at)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`, p.ID, p.Parcel, p.Buyer, p.Use, key, p.Price, p.Status, p.CancelReason, requestedAt)
 	return err
 }
 

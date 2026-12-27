@@ -24,7 +24,7 @@ func registered(player string) application.InboundEvent {
 
 func TestStarterParcelGrant(t *testing.T) {
 	pool := openDatabase(t, "parcel_purchases, starter_grants, outbox, processed_events")
-	if _, err := pool.Exec(t.Context(), "UPDATE parcels SET owner_id = NULL, version = 0"); err != nil {
+	if _, err := pool.Exec(t.Context(), "UPDATE parcels SET owner_id = NULL, land_use = NULL, version = 0"); err != nil {
 		t.Fatal(err)
 	}
 	service := application.NewService(persistence.NewStore(pool), time.Now)
@@ -67,10 +67,15 @@ func TestStarterParcelGrant(t *testing.T) {
 		t.Fatalf("got %d with %d parcels", code, len(parcels))
 	}
 	seen := map[any]int{}
+	uses := map[any]int{}
 	for _, p := range parcels {
 		seen[p.(map[string]any)["ownership"]]++
+		uses[p.(map[string]any)["use"]]++
 	}
 	if seen["mine"] != 1 || seen["other"] != 127 || seen["none"] != 128 {
 		t.Fatalf("ownership = %v", seen)
+	}
+	if uses["farmland"] != 128 || uses[nil] != 128 {
+		t.Fatalf("uses = %v", uses)
 	}
 }

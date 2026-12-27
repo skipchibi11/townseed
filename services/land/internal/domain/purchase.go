@@ -4,6 +4,7 @@ import "errors"
 
 var (
 	ErrPurchaseNotFound  = errors.New("purchase is not found")
+	ErrUnknownLandUse    = errors.New("land use is unknown")
 	ErrNotForSale        = errors.New("parcel is not for sale")
 	ErrParcelInPurchase  = errors.New("parcel is being purchased")
 	ErrInvalidTransition = errors.New("purchase cannot change to the requested status")
@@ -32,6 +33,7 @@ type ParcelPurchase struct {
 	ID           PurchaseID
 	Parcel       ParcelID
 	Buyer        PlayerID
+	Use          LandUse
 	Price        Money
 	Status       PurchaseStatus
 	CancelReason string
@@ -51,12 +53,15 @@ func (p Parcel) CheckForSale() error {
 }
 
 // StartPurchase は購入の手続きを始め、ほかのプレイヤーが買えないようにする。
-func (p *Parcel) StartPurchase(id PurchaseID, buyer PlayerID) (ParcelPurchase, error) {
+func (p *Parcel) StartPurchase(id PurchaseID, buyer PlayerID, use LandUse) (ParcelPurchase, error) {
+	if use != Farmland && use != Business {
+		return ParcelPurchase{}, ErrUnknownLandUse
+	}
 	if err := p.CheckForSale(); err != nil {
 		return ParcelPurchase{}, err
 	}
 	p.InPurchase = true
-	return ParcelPurchase{ID: id, Parcel: p.ID, Buyer: buyer, Price: ParcelPrice, Status: PurchasePending}, nil
+	return ParcelPurchase{ID: id, Parcel: p.ID, Buyer: buyer, Use: use, Price: ParcelPrice, Status: PurchasePending}, nil
 }
 
 // HandOver は、代金を確保できた購入者に区画を渡す。この後は取り消せない。
@@ -68,7 +73,7 @@ func (p *ParcelPurchase) HandOver(parcel *Parcel) error {
 		return ErrParcelOwned
 	}
 	p.Status = PurchasePaying
-	parcel.Owner = p.Buyer
+	parcel.Owner, parcel.Use = p.Buyer, p.Use
 	parcel.InPurchase = false
 	parcel.Version++
 	return nil

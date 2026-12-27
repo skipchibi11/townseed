@@ -247,19 +247,19 @@ func TestParcelPurchase(t *testing.T) {
 			parcels = append(parcels, p.(object)["id"].(string))
 		}
 	}
-	buy := func(parcel, status string) object {
+	buy := func(parcel, use, status string) object {
 		t.Helper()
 		key := uuid.New().String()
 		var wg sync.WaitGroup
 		for range 5 {
 			wg.Go(func() {
-				if code, body := request(t, token, "POST", land+"/v1/parcels/"+parcel+"/purchases", nil, "Idempotency-Key", key); code != 202 {
+				if code, body := request(t, token, "POST", land+"/v1/parcels/"+parcel+"/purchases", object{"use": use}, "Idempotency-Key", key); code != 202 {
 					t.Errorf("purchase = %d %v", code, body)
 				}
 			})
 		}
 		wg.Wait()
-		id := expect(t, 202, token, "POST", land+"/v1/parcels/"+parcel+"/purchases", nil, "Idempotency-Key", key)["id"].(string)
+		id := expect(t, 202, token, "POST", land+"/v1/parcels/"+parcel+"/purchases", object{"use": use}, "Idempotency-Key", key)["id"].(string)
 		var purchase object
 		eventually(t, "purchase "+status, func() bool {
 			purchase = expect(t, 200, token, "GET", land+"/v1/purchases/"+id, nil)
@@ -267,24 +267,31 @@ func TestParcelPurchase(t *testing.T) {
 		})
 		return purchase
 	}
-	buy(parcels[0], "completed")
-	buy(parcels[1], "completed")
-	if reason := buy(parcels[2], "cancelled")["cancelReason"]; reason != "insufficient_funds" {
+	buy(parcels[0], "farmland", "completed")
+	buy(parcels[1], "business", "completed")
+	if reason := buy(parcels[2], "farmland", "cancelled")["cancelReason"]; reason != "insufficient_funds" {
 		t.Fatalf("cancel reason = %v", reason)
 	}
 	if account := expect(t, 200, token, "GET", wallet+"/v1/account", nil); account["balance"] != 0.0 || account["held"] != 0.0 {
 		t.Fatalf("account = %v", account)
 	}
-	expect(t, 409, rival, "POST", land+"/v1/parcels/"+parcels[0]+"/purchases", nil, "Idempotency-Key", uuid.New().String())
+	expect(t, 409, rival, "POST", land+"/v1/parcels/"+parcels[0]+"/purchases", object{"use": "farmland"}, "Idempotency-Key", uuid.New().String())
 	// 口座のないプレイヤーの購入も取り消され、区画は販売中に戻る
-	id := expect(t, 202, rival, "POST", land+"/v1/parcels/"+parcels[2]+"/purchases", nil, "Idempotency-Key", uuid.New().String())["id"].(string)
+	id := expect(t, 202, rival, "POST", land+"/v1/parcels/"+parcels[2]+"/purchases", object{"use": "farmland"}, "Idempotency-Key", uuid.New().String())["id"].(string)
 	eventually(t, "purchase without an account is cancelled", func() bool {
 		return expect(t, 200, rival, "GET", land+"/v1/purchases/"+id, nil)["cancelReason"] == "account_not_found"
 	})
-	// 買った区画にも畑を作れる
+	// 農地として買った区画には畑を作れ、商工業地には作れない
 	eventually(t, "field on the purchased parcel", func() bool {
 		code, _ := request(t, token, "POST", farm+"/v1/fields", object{"parcelId": parcels[0]})
 		return code == 201
+	})
+	eventually(t, "no field on the business parcel", func() bool {
+		code, _ := request(t, token, "POST", farm+"/v1/fields", object{"parcelId": parcels[1]})
+		if code == 201 {
+			t.Fatal("created a field on a business parcel")
+		}
+		return code == 409
 	})
 }
 

@@ -59,6 +59,16 @@ func TestFarming(t *testing.T) {
 		t.Fatalf("second field %v differs from %v", again, field)
 	}
 
+	// 商工業地には畑を作れない。遅れて届いた古い通知でも農地に戻らない
+	shop := uuid.New().String()
+	send("land.parcel_owner_changed.v1", `{"parcelId":%q,"ownerId":"alice","use":"business","version":2}`, shop)
+	send("land.parcel_owner_changed.v1", `{"parcelId":%q,"ownerId":"alice","use":"farmland","version":1}`, shop)
+	expect("alice", "POST", "/v1/fields", fmt.Sprintf(`{"parcelId":%q}`, shop), http.StatusConflict)
+	expect("bob", "POST", "/v1/fields", fmt.Sprintf(`{"parcelId":%q}`, shop), http.StatusForbidden)
+	bought := uuid.New().String()
+	send("land.parcel_owner_changed.v1", `{"parcelId":%q,"ownerId":"carol","use":"farmland","version":1}`, bought)
+	expect("carol", "POST", "/v1/fields", fmt.Sprintf(`{"parcelId":%q}`, bought), http.StatusCreated)
+
 	plantings := "/v1/fields/" + field + "/plantings"
 	wheat := `{"crop":"wheat"}`
 	expect("bob", "POST", plantings, wheat, http.StatusForbidden, "Idempotency-Key", key())

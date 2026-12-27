@@ -1,6 +1,6 @@
 # ドメインモデル
 
-Phase 1〜2と、Phase 3で実装した分を対象とする。Player、Parcel、Field、Stock、Account、Hold、LedgerEntry、ParcelPurchase、Reservation、Transfer、Issue、Receipt、Listing、Orderは実装済み。`use`（用途）は必要になった時点で実装する。
+Phase 1〜2と、Phase 3で実装した分を対象とする。Player、Parcel、Field、Stock、Account、Hold、LedgerEntry、ParcelPurchase、Reservation、Transfer、Issue、Receipt、Listing、Orderは実装済み。
 
 ## 集約
 
@@ -25,6 +25,7 @@ classDiagram
             PurchaseId id
             ParcelId parcelId
             PlayerId buyer
+            LandUse use
             Money price
             PurchaseStatus status
         }
@@ -135,9 +136,9 @@ classDiagram
 | 集約 | 不変条件 |
 |---|---|
 | Player | 1つのIdP利用者IDにつき1人。登録者数は街の定員を超えない |
-| Parcel | 1つの座標に区画は1つ。所有者は最大1人。初期付与は1プレイヤーにつき1回 |
+| Parcel | 1つの座標に区画は1つ。所有者は最大1人。初期付与は1プレイヤーにつき1回。用途は所有者が決まるときに付き、後から変わらない |
 | ParcelPurchase | 購入できるのは、所有者のいない販売用の平地だけ。1つの区画で同時に進む購入は1つ |
-| Field | 1区画に1つ。同時に進む栽培は1つ。種まきと収穫ができるのは耕作者だけ。成熟前は収穫できず、同じ栽培を2回収穫できない |
+| Field | 1区画に1つ。農地にだけ作れる。同時に進む栽培は1つ。種まきと収穫ができるのは耕作者だけ。成熟前は収穫できず、同じ栽培を2回収穫できない |
 | Stock | `0 ≤ reserved ≤ onHand`。出庫と引当は利用可能数の範囲内 |
 | Reservation | `0 ≤ remaining ≤ quantity`。移転できるのは残りの範囲内。解除すると残りは0になる |
 | Transfer | 所有者自身には移せない。同じIDの移転は1回だけ |
@@ -212,7 +213,7 @@ stateDiagram-v2
 | イベント | 発行元 | 受信側の処理 |
 |---|---|---|
 | `player.registered` | Player | Landが初期区画を、Inventoryが種を付与する |
-| `land.parcel_owner_changed` | Land | Farmが耕作者を更新する |
+| `land.parcel_owner_changed` | Land | Farmが耕作者と、農地かどうかを更新する |
 | `farm.planting_requested` | Farm | Inventoryが種を出庫する |
 | `inventory.seed_consumed` | Inventory | Farmが成長を開始する |
 | `inventory.seed_rejected` | Inventory | Farmが栽培を取り消す |

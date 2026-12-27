@@ -7,6 +7,7 @@ import {
   type CropId,
   type Field,
   type GameTime,
+  type LandUse,
   type Parcel,
   type ParcelPurchase,
   type Stock,
@@ -115,9 +116,9 @@ export function useTown(api: Api, onUnauthorized: () => void) {
         if (planting.status === "awaiting_seed") awaitingSeed.current.add(planting.id);
       }, "種をまきました"),
     harvest: (plantingId: string) => run(() => api.harvest(plantingId), "収穫しました。まもなく在庫に入ります"),
-    purchaseParcel: (parcelId: string) =>
+    purchaseParcel: (parcelId: string, use: LandUse) =>
       run(async () => {
-        const purchase = await withKey(`parcel/${parcelId}`, (key) => api.purchaseParcel(parcelId, key));
+        const purchase = await withKey(`parcel/${parcelId}/${use}`, (key) => api.purchaseParcel(parcelId, use, key));
         purchases.current.set(purchase.id, purchase);
       }, "区画の購入を受け付けました"),
   };

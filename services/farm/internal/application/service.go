@@ -24,10 +24,10 @@ type Store interface {
 
 type Tx interface {
 	MarkProcessed(ctx context.Context, eventID string) (bool, error)
-	// SaveCultivator は、保存済みの版より新しい場合だけ耕作者を更新する。
-	SaveCultivator(ctx context.Context, parcel domain.ParcelID, cultivator domain.PlayerID, version int64) error
-	// FindCultivator は、知らない区画ならErrParcelNotFoundを返す。
-	FindCultivator(ctx context.Context, parcel domain.ParcelID) (domain.PlayerID, error)
+	// SaveParcel は、保存済みの版より新しい場合だけ区画の複製を更新する。
+	SaveParcel(ctx context.Context, parcel domain.Parcel, version int64) error
+	// FindParcel は、知らない区画ならErrParcelNotFoundを返す。
+	FindParcel(ctx context.Context, id domain.ParcelID) (domain.Parcel, error)
 	// AddField は、区画に畑があればfalseを返す。
 	AddField(ctx context.Context, id domain.FieldID, parcel domain.ParcelID) (bool, error)
 	FindFieldByParcel(ctx context.Context, parcel domain.ParcelID) (domain.Field, error)
@@ -63,19 +63,19 @@ func (s *Service) ListFields(ctx context.Context, player domain.PlayerID) ([]dom
 }
 
 // CreateField は区画に畑を作る。すでにあれば、その畑とfalseを返す。
-func (s *Service) CreateField(ctx context.Context, player domain.PlayerID, parcel domain.ParcelID) (field domain.Field, created bool, err error) {
+func (s *Service) CreateField(ctx context.Context, player domain.PlayerID, parcelID domain.ParcelID) (field domain.Field, created bool, err error) {
 	err = s.store.InTx(ctx, func(tx Tx) error {
-		cultivator, err := tx.FindCultivator(ctx, parcel)
+		parcel, err := tx.FindParcel(ctx, parcelID)
 		if err != nil {
 			return err
 		}
-		if cultivator != player {
-			return domain.ErrNotCultivator
-		}
-		if created, err = tx.AddField(ctx, domain.FieldID(uuid.NewV7().String()), parcel); err != nil {
+		if err := parcel.CheckField(player); err != nil {
 			return err
 		}
-		field, err = tx.FindFieldByParcel(ctx, parcel)
+		if created, err = tx.AddField(ctx, domain.FieldID(uuid.NewV7().String()), parcelID); err != nil {
+			return err
+		}
+		field, err = tx.FindFieldByParcel(ctx, parcelID)
 		return err
 	})
 	return field, created, err
@@ -171,6 +171,7 @@ func (s *Service) Harvest(ctx context.Context, player domain.PlayerID, id domain
 type parcelOwnerChangedData struct {
 	ParcelID domain.ParcelID `json:"parcelId"`
 	OwnerID  domain.PlayerID `json:"ownerId"`
+	Use      string          `json:"use"`
 	Version  int64           `json:"version"`
 }
 
@@ -186,7 +187,9 @@ func (s *Service) HandleEvent(ctx context.Context, event InboundEvent) error {
 			if data.OwnerID == "" {
 				return errors.New("ownerId is empty")
 			}
-			return tx.SaveCultivator(ctx, data.ParcelID, data.OwnerID, data.Version)
+			// 用途を加える前に発行された通知には、値がない。当時の区画はすべて農地
+			arable := data.Use == "" || data.Use == "farmland"
+			return tx.SaveParcel(ctx, domain.Parcel{ID: data.ParcelID, Cultivator: data.OwnerID, Arable: arable}, data.Version)
 		})
 	case "inventory.seed_consumed.v1":
 		return handle(ctx, s, event, func(tx Tx, data seedResultData) error {

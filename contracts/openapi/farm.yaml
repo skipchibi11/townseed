@@ -70,6 +70,8 @@ paths:
         "403": { $ref: "#/components/responses/Error" }
         # parcel_not_found。付与の直後は届いていないことがある
         "404": { $ref: "#/components/responses/Error" }
+        # not_farmland
+        "409": { $ref: "#/components/responses/Error" }
   /v1/fields/{id}/plantings:
     post:
       operationId: requestPlanting

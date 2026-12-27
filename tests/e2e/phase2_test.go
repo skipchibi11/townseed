@@ -129,7 +129,7 @@ func TestRecovery(t *testing.T) {
 	run("kill", "wallet")
 	paying := placeOrder(t, buyer, tomato, 1)
 	parcel := lastParcelForSale(t, buyer)
-	purchase := expect(t, 202, buyer, "POST", land+"/v1/parcels/"+parcel+"/purchases", nil, "Idempotency-Key", uuid.New().String())["id"].(string)
+	purchase := expect(t, 202, buyer, "POST", land+"/v1/parcels/"+parcel+"/purchases", object{"use": "farmland"}, "Idempotency-Key", uuid.New().String())["id"].(string)
 
 	// 依頼がOutboxからPub/Subへ送られるのを待ってから落とす。Emulatorは保存しないため、依頼は失われる
 	time.Sleep(2 * time.Second)
@@ -201,7 +201,7 @@ func TestContention(t *testing.T) {
 		return winner, accepted
 	}
 	orderWinner, order := race(market+"/v1/listings/"+goods+"/orders", object{"quantity": 1}, market+"/v1/orders/")
-	parcelWinner, purchase := race(land+"/v1/parcels/"+parcel+"/purchases", nil, land+"/v1/purchases/")
+	parcelWinner, purchase := race(land+"/v1/parcels/"+parcel+"/purchases", object{"use": "farmland"}, land+"/v1/purchases/")
 	eventually(t, "order completed", func() bool { return status(t, buyers[orderWinner], order) == "completed" })
 	eventually(t, "purchase completed", func() bool { return status(t, buyers[parcelWinner], purchase) == "completed" })
 

@@ -169,6 +169,7 @@ func (h handler) fail(w http.ResponseWriter, r *http.Request, err error) {
 		{domain.ErrFieldNotFound, http.StatusNotFound, "field_not_found", "畑が見つかりません"},
 		{domain.ErrPlantingNotFound, http.StatusNotFound, "planting_not_found", "栽培が見つかりません"},
 		{domain.ErrNotCultivator, http.StatusForbidden, "not_cultivator", "この区画では栽培できません"},
+		{domain.ErrNotFarmland, http.StatusConflict, "not_farmland", "商工業地には畑を作れません"},
 		{domain.ErrFieldOccupied, http.StatusConflict, "field_occupied", "この畑ではすでに栽培しています"},
 		{domain.ErrNotMature, http.StatusConflict, "not_mature", "まだ収穫できません"},
 		{application.ErrKeyReused, http.StatusUnprocessableEntity, "idempotency_key_reused", "同じIdempotency-Keyが別の内容で使われています"},

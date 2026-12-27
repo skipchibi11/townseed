@@ -28,13 +28,23 @@ paths:
       parameters:
         - { name: id, in: path, required: true, description: 区画のID, schema: { type: string, format: uuid } }
         - { name: Idempotency-Key, in: header, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [use]
+              properties:
+                use: { $ref: "#/components/schemas/LandUse" }
       responses:
         "202":
           description: 受け付けた。同じキーの再送には最初の購入を返す
           content:
             application/json:
               schema: { $ref: "#/components/schemas/ParcelPurchase" }
-        # idempotency_key_required
+        # invalid_request、idempotency_key_required
         "400": { $ref: "#/components/responses/Error" }
         # unauthenticated
         "401": { $ref: "#/components/responses/Error" }
@@ -42,7 +52,7 @@ paths:
         "404": { $ref: "#/components/responses/Error" }
         # parcel_owned、parcel_not_for_sale、parcel_in_purchase
         "409": { $ref: "#/components/responses/Error" }
-        # idempotency_key_reused
+        # unknown_land_use、idempotency_key_reused
         "422": { $ref: "#/components/responses/Error" }
   /v1/purchases/{id}:
     get:
@@ -108,9 +118,13 @@ components:
           properties:
             code: { type: string, description: プログラムで判別するための値 }
             message: { type: string, description: 画面に表示できる説明 }
+    LandUse:
+      type: string
+      enum: [farmland, business]
+      description: 農地か商工業地。所有者が決まるときに付き、後から変えられない
     Parcel:
       type: object
-      required: [id, x, y, terrain, ownership, price]
+      required: [id, x, y, terrain, ownership, use, price]
       properties:
         id: { type: string, format: uuid }
         x: { type: integer }
@@ -120,6 +134,9 @@ components:
           type: string
           enum: [none, mine, other]
           description: 呼び出したプレイヤーから見た所有の状態。ほかのプレイヤーのIDは公開しない
+        use:
+          description: 用途。所有者がいない区画ではnull
+          oneOf: [{ $ref: "#/components/schemas/LandUse" }, { type: "null" }]
         price:
           type: [integer, "null"]
           format: int64
@@ -127,10 +144,11 @@ components:
           description: 運営の販売価格（シード）。今は購入できない区画ではnull
     ParcelPurchase:
       type: object
-      required: [id, parcelId, price, status, cancelReason]
+      required: [id, parcelId, use, price, status, cancelReason]
       properties:
         id: { type: string, format: uuid }
         parcelId: { type: string, format: uuid }
+        use: { $ref: "#/components/schemas/LandUse" }
         price: { type: integer, format: int64, minimum: 1, description: 受け付けた時点の販売価格 }
         status:
           type: string

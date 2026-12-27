@@ -18,19 +18,21 @@ type parcelBody struct {
 	Y         int             `json:"y"`
 	Terrain   domain.Terrain  `json:"terrain"`
 	Ownership string          `json:"ownership"`
+	Use       *domain.LandUse `json:"use"`
 	Price     *domain.Money   `json:"price"`
 }
 
 type purchaseBody struct {
 	ID           domain.PurchaseID     `json:"id"`
 	ParcelID     domain.ParcelID       `json:"parcelId"`
+	Use          domain.LandUse        `json:"use"`
 	Price        domain.Money          `json:"price"`
 	Status       domain.PurchaseStatus `json:"status"`
 	CancelReason *string               `json:"cancelReason"`
 }
 
 func newPurchaseBody(p domain.ParcelPurchase) purchaseBody {
-	body := purchaseBody{ID: p.ID, ParcelID: p.Parcel, Price: p.Price, Status: p.Status}
+	body := purchaseBody{ID: p.ID, ParcelID: p.Parcel, Use: p.Use, Price: p.Price, Status: p.Status}
 	if p.CancelReason != "" {
 		body.CancelReason = &p.CancelReason
 	}
@@ -61,11 +63,21 @@ func NewHandler(service *application.Service, database Pinger, authenticate Auth
 			if p.CheckForSale() == nil {
 				price = new(domain.ParcelPrice)
 			}
-			body[i] = parcelBody{p.ID, p.X, p.Y, p.Terrain, ownership, price}
+			var use *domain.LandUse
+			if p.Use != "" {
+				use = &p.Use
+			}
+			body[i] = parcelBody{p.ID, p.X, p.Y, p.Terrain, ownership, use, price}
 		}
 		writeJSON(w, http.StatusOK, map[string]any{"parcels": body})
 	}))
 	mux.HandleFunc("POST /v1/parcels/{id}/purchases", requirePlayer(authenticate, logger, func(w http.ResponseWriter, r *http.Request, playerID string) {
+		var body struct {
+			Use domain.LandUse `json:"use"`
+		}
+		if !decode(w, r, &body) {
+			return
+		}
 		key, err := uuid.Parse(r.Header.Get("Idempotency-Key"))
 		if err != nil {
 			writeError(w, http.StatusBadRequest, "idempotency_key_required", "Idempotency-KeyヘッダーにUUIDを指定してください")
@@ -76,7 +88,7 @@ func NewHandler(service *application.Service, database Pinger, authenticate Auth
 			fail(w, r, logger, domain.ErrParcelNotFound)
 			return
 		}
-		purchase, err := service.PurchaseParcel(r.Context(), domain.PlayerID(playerID), domain.ParcelID(parcel.String()), key.String())
+		purchase, err := service.PurchaseParcel(r.Context(), domain.PlayerID(playerID), domain.ParcelID(parcel.String()), body.Use, key.String())
 		if err != nil {
 			fail(w, r, logger, err)
 			return
@@ -107,6 +119,7 @@ func fail(w http.ResponseWriter, r *http.Request, logger *slog.Logger, err error
 	}{
 		{domain.ErrParcelNotFound, http.StatusNotFound, "parcel_not_found", "区画が見つかりません"},
 		{domain.ErrPurchaseNotFound, http.StatusNotFound, "purchase_not_found", "購入が見つかりません"},
+		{domain.ErrUnknownLandUse, http.StatusUnprocessableEntity, "unknown_land_use", "その用途は選べません"},
 		{domain.ErrParcelOwned, http.StatusConflict, "parcel_owned", "この区画にはすでに所有者がいます"},
 		{domain.ErrNotForSale, http.StatusConflict, "parcel_not_for_sale", "この区画は販売していません"},
 		{domain.ErrParcelInPurchase, http.StatusConflict, "parcel_in_purchase", "この区画は購入の手続き中です"},

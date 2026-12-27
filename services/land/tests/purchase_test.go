@@ -30,7 +30,7 @@ type land struct {
 
 func newLand(t *testing.T) *land {
 	pool := openDatabase(t, "parcel_purchases, starter_grants, outbox, processed_events")
-	if _, err := pool.Exec(t.Context(), "UPDATE parcels SET owner_id = NULL, version = 0"); err != nil {
+	if _, err := pool.Exec(t.Context(), "UPDATE parcels SET owner_id = NULL, land_use = NULL, version = 0"); err != nil {
 		t.Fatal(err)
 	}
 	l := &land{T: t, pool: pool, now: time.Date(2026, 12, 27, 0, 0, 0, 0, time.UTC)}
@@ -49,7 +49,12 @@ func (l *land) parcelAt(x, y int) (id string) {
 
 func (l *land) buy(player, parcel, key string) (int, map[string]any) {
 	l.Helper()
-	return call(l.T, l.handler, player, "POST", "/v1/parcels/"+parcel+"/purchases", "", "Idempotency-Key", key)
+	return l.buyWith(player, parcel, key, `{"use":"farmland"}`)
+}
+
+func (l *land) buyWith(player, parcel, key, body string) (int, map[string]any) {
+	l.Helper()
+	return call(l.T, l.handler, player, "POST", "/v1/parcels/"+parcel+"/purchases", body, "Idempotency-Key", key)
 }
 
 func (l *land) start(player, parcel string) (purchase string) {
@@ -191,6 +196,54 @@ func TestPurchaseRequests(t *testing.T) {
 		code, body := l.buy("alice", tt.parcel, tt.key)
 		if failure, _ := body["error"].(map[string]any); code != tt.status || failure["code"] != tt.code {
 			t.Errorf("%s: %d %v, want %d %s", tt.name, code, body, tt.status, tt.code)
+		}
+	}
+}
+
+// 選んだ用途は、引き渡すときに区画に付き、Farmなどへ伝わる。
+func TestLandUse(t *testing.T) {
+	l := newLand(t)
+	useOf := func(parcel string) any {
+		t.Helper()
+		_, body := call(t, l.handler, "bob", "GET", "/v1/parcels", "")
+		for _, item := range body["parcels"].([]any) {
+			if p := item.(map[string]any); p["id"] == parcel {
+				return p["use"]
+			}
+		}
+		return "missing"
+	}
+	for y, use := range []string{"farmland", "business"} {
+		parcel, key := l.parcelAt(9, y), uuid.New().String()
+		code, body := l.buyWith("alice", parcel, key, fmt.Sprintf(`{"use":%q}`, use))
+		if code != 202 || body["use"] != use || useOf(parcel) != nil {
+			t.Fatalf("purchase = %d %v, parcel use = %v", code, body, useOf(parcel))
+		}
+		l.deliver(walletEvent("hold_placed", body["id"].(string)))
+		if got := useOf(parcel); got != use {
+			t.Fatalf("use = %v, want %s", got, use)
+		}
+		if n := count(t, l.pool, "SELECT count(*) FROM outbox WHERE aggregate_id = $1 AND envelope->'data'->>'use' = $2", parcel, use); n != 1 {
+			t.Fatalf("events with %s = %d, want 1", use, n)
+		}
+	}
+
+	parcel, key := l.parcelAt(9, 2), uuid.New().String()
+	for _, tt := range []struct {
+		body   string
+		status int
+		code   string
+	}{
+		{"", 400, "invalid_request"},
+		{`{}`, 422, "unknown_land_use"},
+		{`{"use":"residential"}`, 422, "unknown_land_use"},
+		{`{"use":"farmland"}`, 202, ""},
+		{`{"use":"business"}`, 422, "idempotency_key_reused"}, // 受け付けた後に用途は変えられない
+	} {
+		code, body := l.buyWith("alice", parcel, key, tt.body)
+		failure, _ := body["error"].(map[string]any)
+		if got, _ := failure["code"].(string); code != tt.status || got != tt.code {
+			t.Errorf("%q: %d %v, want %d %s", tt.body, code, body, tt.status, tt.code)
 		}
 	}
 }
