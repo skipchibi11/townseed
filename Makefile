@@ -58,7 +58,7 @@ $(SERVICES:%=integration-%): integration-%:
 	@cd services/$* && TEST_DATABASE_URL='postgres://$*:$(DB_PASSWORD)@127.0.0.1:$(POSTGRES_PORT)/$*_test?sslmode=disable' \
 		go test -race -count=1 -tags integration ./tests/
 
-test-e2e: ## 専用の環境を起動し、登録から収穫、売買までを通して確認する
+test-e2e: ## 専用の環境を起動し、登録から売買までと、停止からの復旧を確認する
 	@$(E2E_COMPOSE) down --volumes >/dev/null 2>&1; \
 	$(E2E_COMPOSE) up --build --detach --wait --quiet-pull && (cd tests/e2e && go test -count=1 -tags e2e -v ./...); status=$$?; \
 	if [ $$status -ne 0 ]; then $(E2E_COMPOSE) logs --tail 50; fi; \

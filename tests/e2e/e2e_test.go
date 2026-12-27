@@ -1,6 +1,7 @@
 //go:build e2e
 
-// Package e2e は、起動中の全サービスをHTTPとPub/Subだけで検証する。`make test-e2e` で実行する。
+// Package e2e は、起動中の全サービスをHTTPとPub/Subで検証する。
+// サービスの停止と、最後の台帳の照合にはDocker Composeを使う。`make test-e2e` で実行する。
 package e2e
 
 import (
@@ -64,7 +65,12 @@ func expect(t *testing.T, want int, token, method, url string, body any, headers
 
 func eventually(t *testing.T, what string, check func() bool) {
 	t.Helper()
-	for deadline := time.Now().Add(30 * time.Second); time.Now().Before(deadline); time.Sleep(100 * time.Millisecond) {
+	within(t, 30*time.Second, what, check)
+}
+
+func within(t *testing.T, limit time.Duration, what string, check func() bool) {
+	t.Helper()
+	for deadline := time.Now().Add(limit); time.Now().Before(deadline); time.Sleep(100 * time.Millisecond) {
 		if check() {
 			return
 		}
