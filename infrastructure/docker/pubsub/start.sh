@@ -13,7 +13,7 @@ until curl -fsS "$api" >/dev/null 2>&1; do sleep 0.2; done
 
 topic() { curl -fsS -o /dev/null -X PUT "$api/v1/$project/topics/$1"; }
 
-# subscription <受信側>.<発行元>-events
+# subscription <受信側>.<トピック>
 subscription() {
   curl -fsS -o /dev/null -X PUT -H 'Content-Type: application/json' "$api/v1/$project/subscriptions/$1" -d "{
     \"topic\": \"$project/topics/${1#*.}\",
@@ -24,13 +24,16 @@ subscription() {
   }"
 }
 
-for name in player-events land-events inventory-events farm-events dead-letter; do topic "$name"; done
+for name in player-events land-events inventory-events farm-events wallet-events wallet-commands dead-letter; do topic "$name"; done
 
 subscription land.player-events
+subscription land.wallet-events
 subscription inventory.player-events
 subscription inventory.farm-events
 subscription farm.land-events
 subscription farm.inventory-events
+subscription wallet.player-events
+subscription wallet.wallet-commands
 
 # 失敗し続けたイベントを調査するための受け皿。最後に作り、ヘルスチェックの目印にする
 curl -fsS -o /dev/null -X PUT -H 'Content-Type: application/json' \

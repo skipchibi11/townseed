@@ -1,0 +1,69 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "wallet.hold_rejected.v1",
+  "description": "代金を確保できなかった",
+  "type": "object",
+  "required": [
+    "eventId",
+    "eventType",
+    "occurredAt",
+    "aggregateId",
+    "correlationId",
+    "data"
+  ],
+  "properties": {
+    "eventId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "eventType": {
+      "const": "wallet.hold_rejected.v1"
+    },
+    "occurredAt": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "aggregateId": {
+      "type": "string"
+    },
+    "correlationId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "data": {
+      "type": "object",
+      "required": [
+        "holdId",
+        "reason"
+      ],
+      "properties": {
+        "holdId": {
+          "type": "string",
+          "description": "確保ID。依頼元が決め、確保・支払い・解除を通して使う",
+          "format": "uuid"
+        },
+        "reason": {
+          "type": "string",
+          "description": "理由",
+          "enum": [
+            "insufficient_funds",
+            "account_not_found"
+          ]
+        }
+      }
+    }
+  },
+  "examples": [
+    {
+      "eventId": "0199f6c2-0000-7000-8000-00000000000a",
+      "eventType": "wallet.hold_rejected.v1",
+      "occurredAt": "2026-12-27T13:00:00Z",
+      "aggregateId": "0199f6c2-0000-7000-8000-000000000003",
+      "correlationId": "0199f6c2-0000-7000-8000-00000000000b",
+      "data": {
+        "holdId": "0199f6c2-0000-7000-8000-000000000003",
+        "reason": "insufficient_funds"
+      }
+    }
+  ]
+}

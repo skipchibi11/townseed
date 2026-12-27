@@ -1,0 +1,138 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "wallet.hold_requested.v1",
+  "description": "代金の確保の依頼。Walletが受け、hold_placedかhold_rejectedで答える",
+  "type": "object",
+  "required": [
+    "eventId",
+    "eventType",
+    "occurredAt",
+    "aggregateId",
+    "correlationId",
+    "data"
+  ],
+  "properties": {
+    "eventId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "eventType": {
+      "const": "wallet.hold_requested.v1"
+    },
+    "occurredAt": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "aggregateId": {
+      "type": "string"
+    },
+    "correlationId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "data": {
+      "type": "object",
+      "required": [
+        "holdId",
+        "payerId",
+        "payee",
+        "amount",
+        "purpose"
+      ],
+      "properties": {
+        "holdId": {
+          "type": "string",
+          "description": "確保ID。依頼元が決め、確保・支払い・解除を通して使う",
+          "format": "uuid"
+        },
+        "payerId": {
+          "type": "string",
+          "description": "支払うプレイヤーのID",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "payee": {
+          "description": "支払先。確保の時点で決め、後から変えない",
+          "oneOf": [
+            {
+              "type": "object",
+              "required": [
+                "kind"
+              ],
+              "properties": {
+                "kind": {
+                  "const": "operator",
+                  "description": "運営の口座"
+                }
+              }
+            },
+            {
+              "type": "object",
+              "required": [
+                "kind",
+                "playerId"
+              ],
+              "properties": {
+                "kind": {
+                  "const": "player"
+                },
+                "playerId": {
+                  "type": "string",
+                  "description": "受け取るプレイヤーのID。支払う側とは別人",
+                  "minLength": 1,
+                  "maxLength": 128
+                }
+              }
+            }
+          ]
+        },
+        "amount": {
+          "type": "integer",
+          "format": "int64",
+          "description": "金額（シード）",
+          "minimum": 1
+        },
+        "purpose": {
+          "type": "string",
+          "description": "用途。取引履歴に表示する",
+          "pattern": "^[a-z][a-z_]{0,63}$"
+        }
+      }
+    }
+  },
+  "examples": [
+    {
+      "eventId": "0199f6c2-0000-7000-8000-00000000000a",
+      "eventType": "wallet.hold_requested.v1",
+      "occurredAt": "2026-12-27T13:00:00Z",
+      "aggregateId": "0199f6c2-0000-7000-8000-000000000003",
+      "correlationId": "0199f6c2-0000-7000-8000-00000000000b",
+      "data": {
+        "holdId": "0199f6c2-0000-7000-8000-000000000003",
+        "payerId": "alice",
+        "payee": {
+          "kind": "operator"
+        },
+        "amount": 500,
+        "purpose": "parcel_purchase"
+      }
+    },
+    {
+      "eventId": "0199f6c2-0000-7000-8000-00000000000a",
+      "eventType": "wallet.hold_requested.v1",
+      "occurredAt": "2026-12-27T13:00:00Z",
+      "aggregateId": "0199f6c2-0000-7000-8000-000000000003",
+      "correlationId": "0199f6c2-0000-7000-8000-00000000000b",
+      "data": {
+        "holdId": "0199f6c2-0000-7000-8000-000000000003",
+        "payerId": "alice",
+        "payee": {
+          "kind": "player",
+          "playerId": "bob"
+        },
+        "amount": 120,
+        "purpose": "goods_purchase"
+      }
+    }
+  ]
+}

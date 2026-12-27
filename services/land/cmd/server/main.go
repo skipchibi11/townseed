@@ -67,6 +67,10 @@ func run(logger *slog.Logger) error {
 	background.Go(func() {
 		messaging.RunSubscriber(ctx, client, "land.player-events", service.HandleEvent, logger)
 	})
+	background.Go(func() {
+		messaging.RunSubscriber(ctx, client, "land.wallet-events", service.HandleEvent, logger)
+	})
+	background.Go(func() { resendStalledPurchases(ctx, service, logger) })
 
 	authenticate := httpapi.NewTokenVerifier(env["AUTH_ISSUER"], env["AUTH_AUDIENCE"], env["AUTH_JWKS_URL"])
 	server := &http.Server{
@@ -92,4 +96,23 @@ func run(logger *slog.Logger) error {
 		return nil
 	}
 	return err
+}
+
+// resendStalledPurchases は、ctxが終わるまで、結果の届かない購入の依頼を定期的に再送する。
+func resendStalledPurchases(ctx context.Context, service *application.Service, logger *slog.Logger) {
+	ticker := time.NewTicker(10 * time.Second)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+			count, err := service.ResendStalledPurchases(ctx)
+			if err != nil && ctx.Err() == nil {
+				logger.Error("resending purchase requests failed", "error", err)
+			} else if count > 0 {
+				logger.Warn("purchase requests were resent", "count", count)
+			}
+		}
+	}
 }

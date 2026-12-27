@@ -2,7 +2,7 @@
 
 ## 全体構成
 
-Phase 2完了時点の目標構成。Phase 1の部分は実装済みで、MarketとWalletはまだない。
+Phase 2完了時点の目標構成。Phase 1の部分、Wallet、土地の購入は実装済みで、Marketはまだない。
 
 ```mermaid
 flowchart TB
@@ -64,7 +64,7 @@ flowchart LR
 
 ## 主要なシーケンス
 
-種まきと収穫は実装済み、市場での購入は設計案である。
+種まきと収穫は実装済み。土地の購入もAPIまで実装済みで、市場での購入は承認済みの設計である。
 
 ### 種まき（Phase 1）
 
@@ -114,6 +114,34 @@ sequenceDiagram
 ```
 
 在庫への反映は少し遅れるため、画面では「まもなく在庫に入ります」と表示する。
+
+### 土地の購入（Phase 2）
+
+Landが進行役となる。先に区画を購入手続き中にして、ほかのプレイヤーが同時に買えないようにする。
+
+```mermaid
+sequenceDiagram
+    actor P as 買い手
+    participant L as Land
+    participant W as Wallet
+
+    P->>L: 区画の購入（Idempotency-Key）
+    L->>L: 区画を購入手続き中にする
+    L-->>P: 202 Accepted
+    L->>W: 代金の確保を依頼
+    alt 残高不足
+        W-->>L: 確保失敗
+        L->>L: 手続きを取り消し、区画を販売中に戻す（補償）
+    else 確保成功
+        W-->>L: 確保済み
+        L->>L: 所有者を設定 + Outbox（land.parcel_owner_changed）
+        L->>W: 確保した代金を運営の口座へ支払うよう依頼
+        W-->>L: 支払い済み
+        L->>L: 手続きを完了
+    end
+```
+
+LandとWallet間の矢印はすべてPub/Sub経由である。所有者の設定が後戻りしない境目となる。30秒たっても結果が届かなければ、Landが同じIDで依頼を再送する。Walletの確保と支払いは、市場での購入と同じ操作を使う。
 
 ### 市場での購入（Phase 2）
 

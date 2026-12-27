@@ -1,6 +1,6 @@
 # Landサービス
 
-区画と所有権を担当します。`player.registered` を受けて初期区画を付与し、`land.parcel_owner_changed` を発行します。
+区画と所有権を担当します。`player.registered` を受けて初期区画を付与し、`land.parcel_owner_changed` を発行します。運営が持つ区画の購入も受け付け、代金の確保と支払いを [Walletに依頼](../../docs/adr/0007-wallet-commands.md) します。
 
 - API: [contracts/openapi/land.yaml](../../contracts/openapi/land.yaml)
 - イベント: [contracts/events](../../contracts/events/README.md)

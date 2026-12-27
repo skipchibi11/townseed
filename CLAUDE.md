@@ -25,7 +25,7 @@
 - `internal/domain` は標準ライブラリだけに依存する。依存の向きは presentation / infrastructure → application → domain
 - 抽象化とディレクトリは、必要になった時点で作る
 - API変更は `contracts/openapi/`、イベント変更は `contracts/events/` を先に更新する
-- 認証、Outbox、Pub/Subなど各サービスに複製した土台を直すときは、4サービスすべてに反映する
+- 認証、Outbox、Pub/Subなど各サービスに複製した土台を直すときは、全サービスに反映する
 - 重要な設計判断は `docs/adr/` に連番で記録する
 - 用語とコード上の名前は `docs/domain/ubiquitous-language.md` に合わせる
 

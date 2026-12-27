@@ -1,6 +1,6 @@
 # ドメインモデル
 
-Phase 1〜2の範囲を対象とする。Player、Parcel、Field、Stockは実装済み。`use`（用途）、引当、Market、Walletは、必要になるPhase 2以降で実装する。
+Phase 1〜2の範囲を対象とする。Player、Parcel、Field、Stock、Account、Hold、LedgerEntry、ParcelPurchaseは実装済み。引当とMarketはPhase 2の後の段階で、`use`（用途）は必要になった時点で実装する。
 
 ## 集約
 
@@ -20,6 +20,13 @@ classDiagram
             LandUse use
             PlayerId owner
             grantTo(player)
+        }
+        class ParcelPurchase {
+            PurchaseId id
+            ParcelId parcelId
+            PlayerId buyer
+            Money price
+            PurchaseStatus status
         }
     }
     namespace FarmContext {
@@ -79,14 +86,22 @@ classDiagram
         }
         class LedgerEntry {
             EntryId id
-            AccountId debit
-            AccountId credit
+            AccountId from
+            AccountId to
             Money amount
+        }
+        class Hold {
+            HoldId id
+            PlayerId payer
+            Owner payee
+            Money amount
+            HoldStatus status
         }
     }
 
     Field "1" *-- "0..1" Planting : 現在の栽培
     Stock "1" *-- "*" Reservation
+    ParcelPurchase ..> Parcel : ParcelId
     Order ..> Listing : ListingId
     LedgerEntry ..> Account : AccountId
 ```
@@ -99,12 +114,14 @@ classDiagram
 |---|---|
 | Player | 1つのIdP利用者IDにつき1人。登録者数は街の定員を超えない |
 | Parcel | 1つの座標に区画は1つ。所有者は最大1人。初期付与は1プレイヤーにつき1回 |
+| ParcelPurchase | 購入できるのは、所有者のいない販売用の平地だけ。1つの区画で同時に進む購入は1つ |
 | Field | 1区画に1つ。同時に進む栽培は1つ。種まきと収穫ができるのは耕作者だけ。成熟前は収穫できず、同じ栽培を2回収穫できない |
 | Stock | `0 ≤ reserved ≤ onHand`。出庫と引当は利用可能数の範囲内 |
 | Listing | `remaining ≥ 0`。販売価格は1以上 |
 | Order | 状態は決まった順にだけ進む。自分の出品は購入できない |
-| Account | `0 ≤ held ≤ balance`。運営の発行用口座だけを例外とし、発行総量を追跡する |
-| LedgerEntry | 金額は1以上。作成後に変更しない。貸方と借方の合計は常に一致する |
+| Account | `0 ≤ held ≤ balance`。運営の口座だけは負の残高を認める。全口座の残高の合計は0 |
+| Hold | 支払先と金額は後から変えない。支払いと解除は、確保中のものにどちらか1回だけ |
+| LedgerEntry | 金額は1以上。作成後に変更しない。移動元と移動先は異なる口座 |
 
 同時更新では、集約の版による楽観的ロックか行ロックを使い、数量と残高にはCHECK制約も付ける。
 
@@ -121,6 +138,18 @@ stateDiagram-v2
 ```
 
 「成熟」は保存する状態ではなく、`Growing` かつ `maturesAt ≤ 現在のゲーム内時間` から判定する。
+
+## 区画の購入の状態
+
+```mermaid
+stateDiagram-v2
+    [*] --> Pending: 購入を受け付け、区画を販売中から外す
+    Pending --> Paying: 代金を確保し、所有者を設定
+    Pending --> Cancelled: 残高不足、または口座がない
+    Paying --> Completed: 代金を支払い
+    Completed --> [*]
+    Cancelled --> [*]: 区画を販売中に戻す
+```
 
 ## 注文の状態
 
@@ -147,3 +176,14 @@ stateDiagram-v2
 | `inventory.seed_consumed` | Inventory | Farmが成長を開始する |
 | `inventory.seed_rejected` | Inventory | Farmが栽培を取り消す |
 | `farm.crop_harvested` | Farm | Inventoryが収穫物を入庫する |
+
+## ドメインイベント（Phase 2、実装済みの分）
+
+`player.registered` を受けて、Walletが口座を作り、初期資金を発行する。次の結果は、依頼したサービスが受け取る。Landは区画の購入に使い、所有者を設定すると `land.parcel_owner_changed` を発行する。
+
+| イベント | 発行元 | 意味 |
+|---|---|---|
+| `wallet.hold_placed` | Wallet | 代金を確保した |
+| `wallet.hold_rejected` | Wallet | 残高不足か、口座がなく確保できなかった |
+| `wallet.hold_settled` | Wallet | 確保した代金を支払先へ移した |
+| `wallet.hold_released` | Wallet | 確保をやめた |

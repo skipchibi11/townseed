@@ -4,9 +4,10 @@ package domain
 import "errors"
 
 var (
-	ErrParcelOwned   = errors.New("parcel already has an owner")
-	ErrNotGrantable  = errors.New("parcel cannot be granted")
-	ErrNoParcelsLeft = errors.New("no starter parcels are left")
+	ErrParcelNotFound = errors.New("parcel is not found")
+	ErrParcelOwned    = errors.New("parcel already has an owner")
+	ErrNotGrantable   = errors.New("parcel cannot be granted")
+	ErrNoParcelsLeft  = errors.New("no starter parcels are left")
 )
 
 type (
@@ -27,6 +28,8 @@ type Parcel struct {
 	Starter bool // 初期付与に使う区画か
 	Owner   PlayerID
 	Version int64
+
+	InPurchase bool // 購入の手続き中か
 }
 
 // GrantTo は、所有者のいない初期付与用の区画をプレイヤーに渡す。

@@ -13,6 +13,7 @@ import (
 type OutboxMessage struct {
 	ID          int64
 	AggregateID string
+	EventType   string
 	Envelope    []byte
 }
 
@@ -34,7 +35,7 @@ func (s *Store) DrainOutbox(ctx context.Context, publish func(context.Context, [
 		if err := tx.QueryRow(ctx, "SELECT pg_try_advisory_xact_lock(hashtext('outbox'))").Scan(&acquired); err != nil || !acquired {
 			return err
 		}
-		rows, err := tx.Query(ctx, "SELECT id, aggregate_id, envelope FROM outbox ORDER BY id LIMIT 100")
+		rows, err := tx.Query(ctx, "SELECT id, aggregate_id, envelope->>'eventType', envelope FROM outbox ORDER BY id LIMIT 100")
 		if err != nil {
 			return err
 		}

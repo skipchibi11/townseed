@@ -23,7 +23,7 @@ func registered(player string) application.InboundEvent {
 }
 
 func TestStarterParcelGrant(t *testing.T) {
-	pool := openDatabase(t, "starter_grants, outbox, processed_events")
+	pool := openDatabase(t, "parcel_purchases, starter_grants, outbox, processed_events")
 	if _, err := pool.Exec(t.Context(), "UPDATE parcels SET owner_id = NULL, version = 0"); err != nil {
 		t.Fatal(err)
 	}

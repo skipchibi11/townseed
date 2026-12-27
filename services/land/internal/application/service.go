@@ -16,6 +16,8 @@ type Clock func() time.Time
 type Store interface {
 	InTx(ctx context.Context, fn func(Tx) error) error
 	ListParcels(ctx context.Context) ([]domain.Parcel, error)
+	// GetPurchase は、なければErrPurchaseNotFoundを返す。
+	GetPurchase(ctx context.Context, id domain.PurchaseID) (domain.ParcelPurchase, error)
 }
 
 type Tx interface {
@@ -24,6 +26,18 @@ type Tx interface {
 	// LockFreeStarterParcel は、次に付与する区画をロックして返す。なければErrNoParcelsLeftを返す。
 	LockFreeStarterParcel(ctx context.Context) (domain.Parcel, error)
 	SaveStarterGrant(ctx context.Context, parcel domain.Parcel) error
+	// LockParcel は区画をロックして返す。なければErrParcelNotFoundを返す。
+	LockParcel(ctx context.Context, id domain.ParcelID) (domain.Parcel, error)
+	SaveParcelOwner(ctx context.Context, parcel domain.Parcel) error
+	// FindPurchaseByKey は、キーが未使用ならfalseを返す。
+	FindPurchaseByKey(ctx context.Context, buyer domain.PlayerID, key string) (domain.ParcelPurchase, bool, error)
+	// LockPurchase は、なければErrPurchaseNotFoundを返す。
+	LockPurchase(ctx context.Context, id domain.PurchaseID) (domain.ParcelPurchase, error)
+	// LockStalledPurchases は、最後の依頼がbefore以前で終わっていない購入を古い順に返す。
+	LockStalledPurchases(ctx context.Context, before time.Time, limit int) ([]domain.ParcelPurchase, error)
+	AddPurchase(ctx context.Context, purchase domain.ParcelPurchase, key string, requestedAt time.Time) error
+	// SavePurchase は状態と、Walletへ最後に依頼した時刻を保存する。
+	SavePurchase(ctx context.Context, purchase domain.ParcelPurchase, requestedAt time.Time) error
 	AppendEvent(ctx context.Context, event Event) error
 }
 
@@ -50,21 +64,41 @@ type parcelOwnerChangedData struct {
 
 // HandleEvent は他サービスのイベントを処理する。関係のない種類は無視する。
 func (s *Service) HandleEvent(ctx context.Context, event InboundEvent) error {
-	if event.Type != "player.registered.v1" {
-		return nil
+	switch event.Type {
+	case "player.registered.v1":
+		return handle(ctx, s, event, func(tx Tx, data registeredData) error {
+			if data.PlayerID == "" {
+				return errors.New("playerId is empty")
+			}
+			return s.grantStarterParcel(ctx, tx, data.PlayerID)
+		})
+	case "wallet.hold_placed.v1":
+		return handle(ctx, s, event, func(tx Tx, data holdData) error {
+			return s.handOverParcel(ctx, tx, data.HoldID)
+		})
+	case "wallet.hold_rejected.v1":
+		return handle(ctx, s, event, func(tx Tx, data holdRejectedData) error {
+			return s.cancelPurchase(ctx, tx, data.HoldID, data.Reason)
+		})
+	case "wallet.hold_settled.v1":
+		return handle(ctx, s, event, func(tx Tx, data holdData) error {
+			return s.completePurchase(ctx, tx, data.HoldID)
+		})
 	}
-	var data registeredData
+	return nil
+}
+
+// handle は、未処理のイベントだけをfnに渡し、処理済みの記録と結果を同時に確定する。
+func handle[T any](ctx context.Context, s *Service, event InboundEvent, fn func(Tx, T) error) error {
+	var data T
 	if err := json.Unmarshal(event.Data, &data); err != nil {
 		return err
-	}
-	if data.PlayerID == "" {
-		return errors.New("playerId is empty")
 	}
 	return s.store.InTx(ctx, func(tx Tx) error {
 		if first, err := tx.MarkProcessed(ctx, event.ID); err != nil || !first {
 			return err
 		}
-		return s.grantStarterParcel(ctx, tx, data.PlayerID)
+		return fn(tx, data)
 	})
 }
 
@@ -82,6 +116,10 @@ func (s *Service) grantStarterParcel(ctx context.Context, tx Tx, player domain.P
 	if err := tx.SaveStarterGrant(ctx, parcel); err != nil {
 		return err
 	}
+	return s.announceOwner(ctx, tx, parcel)
+}
+
+func (s *Service) announceOwner(ctx context.Context, tx Tx, parcel domain.Parcel) error {
 	return tx.AppendEvent(ctx, newEvent(ctx, s.now(), "land.parcel_owner_changed.v1", string(parcel.ID),
 		parcelOwnerChangedData{parcel.ID, parcel.Owner, parcel.Version}))
 }

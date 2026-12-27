@@ -21,6 +21,7 @@ const (
 	player    = "http://127.0.0.1:18082"
 	land      = "http://127.0.0.1:18083"
 	inventory = "http://127.0.0.1:18084"
+	wallet    = "http://127.0.0.1:18086"
 	pubsub    = "http://127.0.0.1:18085/v1/projects/townseed-local"
 	idp       = "http://127.0.0.1:18090"
 )
@@ -179,4 +180,103 @@ func TestDuplicateAndBrokenEvents(t *testing.T) {
 	if n := stocks(t, token)["wheat"]; n != 9 {
 		t.Fatalf("wheat = %v, want 9", n)
 	}
+}
+
+// 依頼の重複配信を確かめるため、依頼をPub/Subへ直接送る。
+func TestWalletCommands(t *testing.T) {
+	t.Parallel()
+	name := "carol-" + uuid.New().String()[:8]
+	token := login(t, name)
+	expect(t, 401, "", "GET", wallet+"/v1/account", nil)
+	expect(t, 201, token, "POST", player+"/v1/players", object{"displayName": name})
+	account := func(balance, held float64) func() bool {
+		return func() bool {
+			code, body := request(t, token, "GET", wallet+"/v1/account", nil)
+			return code == 200 && body["balance"] == balance && body["held"] == held
+		}
+	}
+	eventually(t, "starter funds", account(1000, 0))
+
+	hold := uuid.New().String()
+	command := func(eventType string, data object) {
+		t.Helper()
+		data["holdId"] = hold
+		event, _ := json.Marshal(object{
+			"eventId": uuid.New().String(), "eventType": eventType, "occurredAt": time.Now().UTC(),
+			"aggregateId": hold, "correlationId": uuid.New().String(), "data": data,
+		})
+		for range 3 {
+			publish(t, "wallet-commands", hold, event)
+		}
+	}
+	command("wallet.hold_requested.v1", object{
+		"payerId": "dev-" + name, "payee": object{"kind": "operator"}, "amount": 400, "purpose": "parcel_purchase",
+	})
+	eventually(t, "funds held", account(1000, 400))
+	command("wallet.settlement_requested.v1", object{})
+	eventually(t, "payment settled", account(600, 0))
+	// 二重に支払われる場合に備え、届くはずの時間を待ってから確認する
+	time.Sleep(time.Second)
+	if !account(600, 0)() {
+		t.Fatal("payment was settled more than once")
+	}
+	if n := len(expect(t, 200, token, "GET", wallet+"/v1/account/transactions", nil)["transactions"].([]any)); n != 2 {
+		t.Fatalf("transactions = %d, want 2", n)
+	}
+}
+
+// 初期資金で2区画を買い、3区画目は残高不足で取り消される。
+func TestParcelPurchase(t *testing.T) {
+	t.Parallel()
+	token, _ := setUp(t, "dave-"+uuid.New().String()[:8])
+	rival := login(t, "erin-"+uuid.New().String()[:8])
+	eventually(t, "starter funds", func() bool {
+		code, _ := request(t, token, "GET", wallet+"/v1/account", nil)
+		return code == 200
+	})
+	var parcels []string
+	for _, p := range expect(t, 200, token, "GET", land+"/v1/parcels", nil)["parcels"].([]any) {
+		if p.(object)["price"] != nil && len(parcels) < 3 {
+			parcels = append(parcels, p.(object)["id"].(string))
+		}
+	}
+	buy := func(parcel, status string) object {
+		t.Helper()
+		key := uuid.New().String()
+		var wg sync.WaitGroup
+		for range 5 {
+			wg.Go(func() {
+				if code, body := request(t, token, "POST", land+"/v1/parcels/"+parcel+"/purchases", nil, "Idempotency-Key", key); code != 202 {
+					t.Errorf("purchase = %d %v", code, body)
+				}
+			})
+		}
+		wg.Wait()
+		id := expect(t, 202, token, "POST", land+"/v1/parcels/"+parcel+"/purchases", nil, "Idempotency-Key", key)["id"].(string)
+		var purchase object
+		eventually(t, "purchase "+status, func() bool {
+			purchase = expect(t, 200, token, "GET", land+"/v1/purchases/"+id, nil)
+			return purchase["status"] == status
+		})
+		return purchase
+	}
+	buy(parcels[0], "completed")
+	buy(parcels[1], "completed")
+	if reason := buy(parcels[2], "cancelled")["cancelReason"]; reason != "insufficient_funds" {
+		t.Fatalf("cancel reason = %v", reason)
+	}
+	if account := expect(t, 200, token, "GET", wallet+"/v1/account", nil); account["balance"] != 0.0 || account["held"] != 0.0 {
+		t.Fatalf("account = %v", account)
+	}
+	expect(t, 409, rival, "POST", land+"/v1/parcels/"+parcels[0]+"/purchases", nil, "Idempotency-Key", uuid.New().String())
+	// 口座のないプレイヤーの購入も取り消され、区画は販売中に戻る
+	id := expect(t, 202, rival, "POST", land+"/v1/parcels/"+parcels[2]+"/purchases", nil, "Idempotency-Key", uuid.New().String())["id"].(string)
+	eventually(t, "purchase without an account is cancelled", func() bool {
+		return expect(t, 200, rival, "GET", land+"/v1/purchases/"+id, nil)["cancelReason"] == "account_not_found"
+	})
+	// 買った区画にも畑を作れる
+	eventually(t, "field on the purchased parcel", func() bool {
+		code, _ := request(t, token, "POST", farm+"/v1/fields", object{"parcelId": parcels[0]})
+		return code == 201
+	})
 }

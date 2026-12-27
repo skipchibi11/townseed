@@ -27,6 +27,7 @@ services:
       LAND_DB_PASSWORD: ${LAND_DB_PASSWORD:?run make init}
       INVENTORY_DB_PASSWORD: ${INVENTORY_DB_PASSWORD:?run make init}
       FARM_DB_PASSWORD: ${FARM_DB_PASSWORD:?run make init}
+      WALLET_DB_PASSWORD: ${WALLET_DB_PASSWORD:?run make init}
     ports:
       - "127.0.0.1:${POSTGRES_PORT:-5432}:5432"
     volumes:
@@ -40,10 +41,7 @@ services:
       retries: 30
 
   pubsub:
-    image: gcr.io/google.com/cloudsdktool/google-cloud-cli:emulators
-    command: ["/start.sh"]
-    volumes:
-      - ./infrastructure/docker/pubsub/start.sh:/start.sh:ro
+    build: ./infrastructure/docker/pubsub
     ports:
       - "127.0.0.1:${PUBSUB_PORT:-8085}:8085"
     healthcheck:
@@ -96,6 +94,15 @@ services:
       GAME_TIME_RATE: ${GAME_TIME_RATE:?run make init}
     ports:
       - "127.0.0.1:${FARM_PORT:-8081}:8080"
+
+  wallet:
+    <<: *service
+    build: ./services/wallet
+    environment:
+      <<: *service-environment
+      DATABASE_URL: postgres://wallet:${WALLET_DB_PASSWORD:?run make init}@postgres:5432/wallet?sslmode=disable
+    ports:
+      - "127.0.0.1:${WALLET_PORT:-8086}:8080"
 
 volumes:
   postgres-data:

@@ -2,7 +2,7 @@ openapi: 3.1.0
 info:
   title: Townseed Land API
   version: 1.0.0
-  description: 区画と所有権。初期区画はplayer.registeredを受けて付与する。
+  description: 区画と所有権。初期区画はplayer.registeredを受けて付与し、販売用の区画は代金と引き換えに渡す。
 servers:
   - url: http://127.0.0.1:8083
     description: ローカル環境
@@ -21,6 +21,45 @@ paths:
               schema: { type: object, required: [parcels], properties: { parcels: { type: array, items: { $ref: "#/components/schemas/Parcel" } } } }
         # unauthenticated
         "401": { $ref: "#/components/responses/Error" }
+  /v1/parcels/{id}/purchases:
+    post:
+      operationId: purchaseParcel
+      summary: 運営が持つ区画の購入を受け付ける。代金を確保できると所有者になり、できなければ取り消される
+      parameters:
+        - { name: id, in: path, required: true, description: 区画のID, schema: { type: string, format: uuid } }
+        - { name: Idempotency-Key, in: header, required: true, schema: { type: string, format: uuid } }
+      responses:
+        "202":
+          description: 受け付けた。同じキーの再送には最初の購入を返す
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ParcelPurchase" }
+        # idempotency_key_required
+        "400": { $ref: "#/components/responses/Error" }
+        # unauthenticated
+        "401": { $ref: "#/components/responses/Error" }
+        # parcel_not_found
+        "404": { $ref: "#/components/responses/Error" }
+        # parcel_owned、parcel_not_for_sale、parcel_in_purchase
+        "409": { $ref: "#/components/responses/Error" }
+        # idempotency_key_reused
+        "422": { $ref: "#/components/responses/Error" }
+  /v1/purchases/{id}:
+    get:
+      operationId: getPurchase
+      summary: 自分の区画の購入の進行状態
+      parameters:
+        - { name: id, in: path, required: true, description: 購入のID, schema: { type: string, format: uuid } }
+      responses:
+        "200":
+          description: 購入
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ParcelPurchase" }
+        # unauthenticated
+        "401": { $ref: "#/components/responses/Error" }
+        # purchase_not_found。ほかのプレイヤーの購入を含む
+        "404": { $ref: "#/components/responses/Error" }
   /livez:
     get:
       operationId: getLiveness
@@ -71,7 +110,7 @@ components:
             message: { type: string, description: 画面に表示できる説明 }
     Parcel:
       type: object
-      required: [id, x, y, terrain, ownership]
+      required: [id, x, y, terrain, ownership, price]
       properties:
         id: { type: string, format: uuid }
         x: { type: integer }
@@ -81,3 +120,20 @@ components:
           type: string
           enum: [none, mine, other]
           description: 呼び出したプレイヤーから見た所有の状態。ほかのプレイヤーのIDは公開しない
+        price:
+          type: [integer, "null"]
+          format: int64
+          minimum: 1
+          description: 運営の販売価格（シード）。今は購入できない区画ではnull
+    ParcelPurchase:
+      type: object
+      required: [id, parcelId, price, status, cancelReason]
+      properties:
+        id: { type: string, format: uuid }
+        parcelId: { type: string, format: uuid }
+        price: { type: integer, format: int64, minimum: 1, description: 受け付けた時点の販売価格 }
+        status:
+          type: string
+          enum: [pending, paying, completed, cancelled]
+          description: 代金の確保待ち、支払い待ち（区画はすでに自分のもの）、完了、取り消し
+        cancelReason: { type: [string, "null"], enum: [insufficient_funds, account_not_found, null], description: 取り消した理由。取り消しでなければnull }

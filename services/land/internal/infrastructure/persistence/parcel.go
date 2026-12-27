@@ -17,11 +17,16 @@ func scanParcel(row pgx.CollectableRow) (p domain.Parcel, err error) {
 }
 
 func (s *Store) ListParcels(ctx context.Context) ([]domain.Parcel, error) {
-	rows, err := s.pool.Query(ctx, "SELECT "+parcelColumns+" FROM parcels ORDER BY y, x")
+	rows, err := s.pool.Query(ctx, "SELECT "+parcelColumns+`,
+		EXISTS (SELECT 1 FROM parcel_purchases WHERE parcel_id = parcels.id AND status = 'pending')
+		FROM parcels ORDER BY y, x`)
 	if err != nil {
 		return nil, err
 	}
-	return pgx.CollectRows(rows, scanParcel)
+	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (p domain.Parcel, err error) {
+		err = row.Scan(&p.ID, &p.X, &p.Y, &p.Terrain, &p.Starter, &p.Owner, &p.Version, &p.InPurchase)
+		return p, err
+	})
 }
 
 func (t transaction) HasStarterGrant(ctx context.Context, player domain.PlayerID) (exists bool, err error) {
@@ -46,9 +51,31 @@ func (t transaction) LockFreeStarterParcel(ctx context.Context) (domain.Parcel, 
 }
 
 func (t transaction) SaveStarterGrant(ctx context.Context, parcel domain.Parcel) error {
-	if _, err := t.tx.Exec(ctx, "UPDATE parcels SET owner_id = $2, version = $3 WHERE id = $1", parcel.ID, parcel.Owner, parcel.Version); err != nil {
+	if err := t.SaveParcelOwner(ctx, parcel); err != nil {
 		return err
 	}
 	_, err := t.tx.Exec(ctx, "INSERT INTO starter_grants (player_id, parcel_id) VALUES ($1, $2)", parcel.Owner, parcel.ID)
 	return err
+}
+
+func (t transaction) SaveParcelOwner(ctx context.Context, parcel domain.Parcel) error {
+	_, err := t.tx.Exec(ctx, "UPDATE parcels SET owner_id = $2, version = $3 WHERE id = $1", parcel.ID, parcel.Owner, parcel.Version)
+	return err
+}
+
+func (t transaction) LockParcel(ctx context.Context, id domain.ParcelID) (domain.Parcel, error) {
+	rows, err := t.tx.Query(ctx, "SELECT "+parcelColumns+" FROM parcels WHERE id = $1 FOR UPDATE", id)
+	if err != nil {
+		return domain.Parcel{}, err
+	}
+	parcel, err := pgx.CollectExactlyOneRow(rows, scanParcel)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return parcel, domain.ErrParcelNotFound
+	}
+	if err != nil {
+		return parcel, err
+	}
+	// ロックを待つ間に変わった可能性があるため、ロックした後に読む
+	err = t.tx.QueryRow(ctx, "SELECT EXISTS (SELECT 1 FROM parcel_purchases WHERE parcel_id = $1 AND status = 'pending')", id).Scan(&parcel.InPurchase)
+	return parcel, err
 }

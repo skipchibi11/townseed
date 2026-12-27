@@ -1,0 +1,25 @@
+name: wallet
+
+on:
+  push:
+    branches: [main]
+    paths: &paths
+      - services/wallet/**
+      - contracts/events/**
+      - infrastructure/docker/postgres/**
+      - docker-compose.yml
+      - .env.example
+      - Makefile
+      - .github/workflows/wallet.yml
+      - .github/workflows/go-service.yml
+  pull_request:
+    paths: *paths
+
+permissions:
+  contents: read
+
+jobs:
+  service:
+    uses: ./.github/workflows/go-service.yml
+    with:
+      service: wallet
