@@ -1,6 +1,6 @@
 # コンテキストマップ
 
-矢印は情報の流れ（上流から下流）を表す。Phase 3以降の関係は見通しであり、着手時に見直す。
+矢印は情報の流れ（上流から下流）を表す。「将来像」の関係は見通しであり、着手時に見直す。
 
 ## Phase 1〜2
 
@@ -26,6 +26,7 @@ flowchart LR
         Production
         Inventory
         Market
+        Shop
         Wallet
     end
     subgraph Space["空間"]
@@ -44,6 +45,8 @@ flowchart LR
     end
 
     Production <-->|"原材料、製品"| Inventory
+    Shop <-->|"加工品の引当、出庫"| Inventory
+    Shop <-->|"売上"| Wallet
     Land -->|"所有権"| Building
     Building -->|"建物"| Town
     Building -->|"住宅供給"| Population
@@ -80,4 +83,5 @@ flowchart LR
 - **LandとBuilding**: Landは区画と権利、Buildingはその上の建物を持つ。Landの「建物」は建物IDの参照だけとする。
 - **BuildingとTown**: 建物の状態はBuilding、街区・道路・公共施設と街全体の見え方はTownが持つ。
 - **PopulationとConsumption**: 人数と満足度はPopulation、何をいくらで買うかはConsumptionが決める。
-- **店舗と畜産**: 担当するコンテキストが決まっていない（[未確定の仕様](../requirements.md#未確定の仕様)の11、14）。
+- **MarketとShop**: Marketはプレイヤー間の取引、Shopは店舗から街の客への販売を扱う（[ADR 0009](../adr/0009-production-and-shop.md)）。
+- **畜産**: 担当するコンテキストが決まっていない（[未確定の仕様](../requirements.md#未確定の仕様)の14）。
