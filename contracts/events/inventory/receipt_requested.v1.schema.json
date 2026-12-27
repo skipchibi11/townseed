@@ -1,0 +1,82 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "inventory.receipt_requested.v1",
+  "description": "プレイヤーの在庫に入庫する依頼。断ることはない。Inventoryが受け、receipt_completedで答える",
+  "type": "object",
+  "required": [
+    "eventId",
+    "eventType",
+    "occurredAt",
+    "aggregateId",
+    "correlationId",
+    "data"
+  ],
+  "properties": {
+    "eventId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "eventType": {
+      "const": "inventory.receipt_requested.v1"
+    },
+    "occurredAt": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "aggregateId": {
+      "type": "string"
+    },
+    "correlationId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "data": {
+      "type": "object",
+      "required": [
+        "receiptId",
+        "ownerId",
+        "item",
+        "quantity"
+      ],
+      "properties": {
+        "receiptId": {
+          "type": "string",
+          "description": "入庫ID。依頼元が決める",
+          "format": "uuid"
+        },
+        "ownerId": {
+          "type": "string",
+          "description": "在庫を持つプレイヤーのID",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "item": {
+          "type": "string",
+          "description": "品目",
+          "minLength": 1
+        },
+        "quantity": {
+          "type": "integer",
+          "format": "int64",
+          "description": "数量",
+          "minimum": 1
+        }
+      }
+    }
+  },
+  "examples": [
+    {
+      "eventId": "0199f6c2-0000-7000-8000-00000000000a",
+      "eventType": "inventory.receipt_requested.v1",
+      "occurredAt": "2026-12-27T13:00:00Z",
+      "aggregateId": "0199f6c2-0000-7000-8000-000000000007",
+      "correlationId": "0199f6c2-0000-7000-8000-00000000000b",
+      "data": {
+        "receiptId": "0199f6c2-0000-7000-8000-000000000007",
+        "ownerId": "alice",
+        "item": "vegetable_soup",
+        "quantity": 2
+      }
+    }
+  ]
+}

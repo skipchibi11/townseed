@@ -1,0 +1,103 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "inventory.issue_requested.v1",
+  "description": "使える在庫をまとめて出庫する依頼。1つでも足りなければ、どの品目も減らさない。Inventoryが受け、issue_completedかissue_rejectedで答える",
+  "type": "object",
+  "required": [
+    "eventId",
+    "eventType",
+    "occurredAt",
+    "aggregateId",
+    "correlationId",
+    "data"
+  ],
+  "properties": {
+    "eventId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "eventType": {
+      "const": "inventory.issue_requested.v1"
+    },
+    "occurredAt": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "aggregateId": {
+      "type": "string"
+    },
+    "correlationId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "data": {
+      "type": "object",
+      "required": [
+        "issueId",
+        "ownerId",
+        "lines"
+      ],
+      "properties": {
+        "issueId": {
+          "type": "string",
+          "description": "出庫ID。依頼元が決める",
+          "format": "uuid"
+        },
+        "ownerId": {
+          "type": "string",
+          "description": "在庫を持つプレイヤーのID",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "lines": {
+          "type": "array",
+          "description": "出庫する品目。同じ品目は1回だけ。順序に意味はない",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "required": [
+              "item",
+              "quantity"
+            ],
+            "properties": {
+              "item": {
+                "type": "string",
+                "description": "品目",
+                "minLength": 1
+              },
+              "quantity": {
+                "type": "integer",
+                "format": "int64",
+                "description": "数量",
+                "minimum": 1
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "examples": [
+    {
+      "eventId": "0199f6c2-0000-7000-8000-00000000000a",
+      "eventType": "inventory.issue_requested.v1",
+      "occurredAt": "2026-12-27T13:00:00Z",
+      "aggregateId": "0199f6c2-0000-7000-8000-000000000006",
+      "correlationId": "0199f6c2-0000-7000-8000-00000000000b",
+      "data": {
+        "issueId": "0199f6c2-0000-7000-8000-000000000006",
+        "ownerId": "alice",
+        "lines": [
+          {
+            "item": "carrot",
+            "quantity": 3
+          },
+          {
+            "item": "potato",
+            "quantity": 3
+          }
+        ]
+      }
+    }
+  ]
+}

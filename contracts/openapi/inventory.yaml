@@ -73,7 +73,7 @@ components:
       type: object
       required: [item, onHand, reserved, available]
       properties:
-        item: { type: string, description: "作物のID、または <作物のID>_seed", examples: [wheat, wheat_seed] }
+        item: { type: string, description: "作物のID、<作物のID>_seed、または加工品のID", examples: [wheat, wheat_seed, flour] }
         onHand: { type: integer, format: int64, minimum: 1, description: 在庫数。引当済みの数を含む }
         reserved: { type: integer, format: int64, minimum: 0, description: 出品などで引当済みの数 }
         available: { type: integer, format: int64, minimum: 0, description: 使える数 }

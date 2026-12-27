@@ -4,6 +4,7 @@ package domain
 import (
 	"errors"
 	"math"
+	"slices"
 )
 
 var (
@@ -19,6 +20,9 @@ type (
 
 // StarterSeedQuantity は、登録時に種類ごとに付与する種の数。
 const StarterSeedQuantity = 3
+
+// goods は加工品。レシピはProductionが持つ。
+var goods = []ItemID{"flour", "bread", "tomato_sauce", "vegetable_soup", "strawberry_jam"}
 
 var crops = []string{"wheat", "tomato", "potato", "carrot", "strawberry"}
 
@@ -38,7 +42,7 @@ func KnownItem(item ItemID) bool {
 			return true
 		}
 	}
-	return false
+	return slices.Contains(goods, item)
 }
 
 // ItemsOfCrop は、Farmの作物に対応する収穫物と種の品目を返す。

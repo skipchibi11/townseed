@@ -1,6 +1,6 @@
 # ドメインモデル
 
-Phase 1〜2の範囲を対象とする。Player、Parcel、Field、Stock、Account、Hold、LedgerEntry、ParcelPurchase、Reservation、Transfer、Listing、Orderは実装済み。`use`（用途）は必要になった時点で実装する。
+Phase 1〜2と、Phase 3で実装した分を対象とする。Player、Parcel、Field、Stock、Account、Hold、LedgerEntry、ParcelPurchase、Reservation、Transfer、Issue、Receipt、Listing、Orderは実装済み。`use`（用途）は必要になった時点で実装する。
 
 ## 集約
 
@@ -70,6 +70,17 @@ classDiagram
             PlayerId recipient
             int64 quantity
         }
+        class Issue {
+            IssueId id
+            PlayerId owner
+            IssueLine[] lines
+        }
+        class Receipt {
+            ReceiptId id
+            PlayerId owner
+            ItemId item
+            int64 quantity
+        }
     }
     namespace MarketContext {
         class Listing {
@@ -130,6 +141,8 @@ classDiagram
 | Stock | `0 ≤ reserved ≤ onHand`。出庫と引当は利用可能数の範囲内 |
 | Reservation | `0 ≤ remaining ≤ quantity`。移転できるのは残りの範囲内。解除すると残りは0になる |
 | Transfer | 所有者自身には移せない。同じIDの移転は1回だけ |
+| Issue | すべての品目がそろうときだけ、まとめて減らす。同じIDの出庫は1回だけ |
+| Receipt | 数量は1以上。同じIDの入庫は1回だけ |
 | Listing | `remaining ≥ 0`。販売価格は1以上 |
 | Order | 状態は決まった順にだけ進む。自分の出品は購入できない |
 | Account | `0 ≤ held ≤ balance`。運営の口座だけは負の残高を認める。全口座の残高の合計は0 |
@@ -220,3 +233,11 @@ stateDiagram-v2
 | `inventory.reservation_released` | Inventory | 引当の残りを解除した |
 | `inventory.transfer_completed` | Inventory | 引当済みの在庫を移した |
 | `inventory.transfer_rejected` | Inventory | 引当の残りが足りないか、解除済みで移せなかった |
+
+## ドメインイベント（Phase 3、実装済みの分）
+
+| イベント | 発行元 | 意味 |
+|---|---|---|
+| `inventory.issue_completed` | Inventory | 依頼されたすべての品目を出庫した |
+| `inventory.issue_rejected` | Inventory | 在庫が足りないか、知らない品目があり、どれも出庫しなかった |
+| `inventory.receipt_completed` | Inventory | 在庫に入庫した |

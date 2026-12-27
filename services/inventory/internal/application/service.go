@@ -35,6 +35,12 @@ type Tx interface {
 	// FindTransfer は、移転がなければfalseを返す。
 	FindTransfer(ctx context.Context, id domain.TransferID) (domain.Transfer, bool, error)
 	AddTransfer(ctx context.Context, transfer domain.Transfer) error
+	// FindIssue は、断ったものも含めて出庫を返す。なければfalseを返す。
+	FindIssue(ctx context.Context, id domain.IssueID) (domain.Issue, bool, error)
+	AddIssue(ctx context.Context, issue domain.Issue) error
+	// FindReceipt は、入庫がなければfalseを返す。
+	FindReceipt(ctx context.Context, id domain.ReceiptID) (domain.Receipt, bool, error)
+	AddReceipt(ctx context.Context, receipt domain.Receipt) error
 	AppendEvent(ctx context.Context, event Event) error
 }
 
@@ -105,6 +111,14 @@ func (s *Service) HandleEvent(ctx context.Context, event InboundEvent) error {
 	case "inventory.release_requested.v1":
 		return handle(ctx, s, event, func(tx Tx, data reservationData) error {
 			return s.releaseReservation(ctx, tx, data.ReservationID)
+		})
+	case "inventory.issue_requested.v1":
+		return handle(ctx, s, event, func(tx Tx, data issueRequestedData) error {
+			return s.issue(ctx, tx, event, data)
+		})
+	case "inventory.receipt_requested.v1":
+		return handle(ctx, s, event, func(tx Tx, data receiptRequestedData) error {
+			return s.receiveRequested(ctx, tx, event, data)
 		})
 	}
 	return nil

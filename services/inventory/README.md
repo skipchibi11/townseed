@@ -1,6 +1,6 @@
 # Inventoryサービス
 
-在庫と入出庫の履歴を担当します。種の初期付与、種まき用の出庫、収穫物の入庫を、イベントを受けて行います。出品などのための引当、プレイヤー間の移転、解除の依頼は `inventory-commands` トピックで受けます（[ADR 0008](../../docs/adr/0008-inventory-reservations.md)）。
+在庫と入出庫の履歴を担当します。種の初期付与、種まき用の出庫、収穫物の入庫を、イベントを受けて行います。出品などのための引当、プレイヤー間の移転、解除の依頼は `inventory-commands` トピックで受けます（[ADR 0008](../../docs/adr/0008-inventory-reservations.md)）。製造などのために、複数の品目をまとめた出庫と、完成品の入庫の依頼も受けます（[ADR 0010](../../docs/adr/0010-inventory-issue-and-receipt.md)）。
 
 - API: [contracts/openapi/inventory.yaml](../../contracts/openapi/inventory.yaml)
 - イベント: [contracts/events](../../contracts/events/README.md)

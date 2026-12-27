@@ -45,7 +45,8 @@
 | 引当 | Reservation | 用途の決まった在庫を、ほかで使えないようにすること |
 | 利用可能数 | Available | 在庫数から引当数を引いた数 |
 | 移転 | Transfer | 引当済みの在庫を、ほかのプレイヤーへ移すこと |
-| 入庫、出庫 | Receive、Issue | 在庫を増やす、減らすこと |
+| 入庫、出庫 | Receive（Receipt）、Issue | 在庫を増やす、減らすこと |
+| 加工品 | Goods | 製造で作る品目。小麦粉、パンなど |
 
 ## MarketとWallet
 

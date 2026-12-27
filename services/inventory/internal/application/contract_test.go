@@ -25,6 +25,12 @@ func TestEventContracts(t *testing.T) {
 		"inventory/reservation_released":  &reservationData{},
 		"inventory/transfer_completed":    &transferData{},
 		"inventory/transfer_rejected":     &transferRejectedData{},
+
+		"inventory/issue_requested":   &issueRequestedData{},
+		"inventory/issue_completed":   &issueData{},
+		"inventory/issue_rejected":    &issueRejectedData{},
+		"inventory/receipt_requested": &receiptRequestedData{},
+		"inventory/receipt_completed": &receiptData{},
 	} {
 		t.Run(name, func(t *testing.T) {
 			file, err := os.ReadFile("../../../../contracts/events/" + name + ".v1.schema.json")

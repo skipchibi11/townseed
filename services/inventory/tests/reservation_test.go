@@ -29,7 +29,7 @@ type inventory struct {
 
 // newInventory は、それぞれのプレイヤーに小麦を100個持たせる。
 func newInventory(t *testing.T, players ...string) inventory {
-	pool := openDatabase(t, "stocks, stock_movements, reservations, transfers, starter_grants, outbox, processed_events")
+	pool := openDatabase(t, allTables)
 	service := application.NewService(persistence.NewStore(pool), time.Now)
 	i := inventory{t, pool, service, httpapi.NewHandler(service, pool, authenticate, slog.New(slog.DiscardHandler))}
 	for _, player := range players {

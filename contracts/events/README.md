@@ -26,7 +26,7 @@
 
 ## 依頼
 
-複数のサービスが同じ操作を頼む場合は、受信側が依頼の形を決める（[ADR 0007](../../docs/adr/0007-wallet-commands.md)、[ADR 0008](../../docs/adr/0008-inventory-reservations.md)）。WalletとInventoryが使う。
+複数のサービスが同じ操作を頼む場合は、受信側が依頼の形を決める（[ADR 0007](../../docs/adr/0007-wallet-commands.md)、[ADR 0008](../../docs/adr/0008-inventory-reservations.md)、[ADR 0010](../../docs/adr/0010-inventory-issue-and-receipt.md)）。WalletとInventoryが使う。
 
 | 依頼 | 結果 |
 |---|---|
@@ -36,9 +36,11 @@
 | `inventory.reservation_requested` | `inventory.reservation_placed` または `inventory.reservation_rejected` |
 | `inventory.transfer_requested` | `inventory.transfer_completed` または `inventory.transfer_rejected` |
 | `inventory.release_requested` | `inventory.reservation_released` |
+| `inventory.issue_requested` | `inventory.issue_completed` または `inventory.issue_rejected` |
+| `inventory.receipt_requested` | `inventory.receipt_completed` |
 
 - 依頼は `<受信側>-commands` トピックへ送り、結果は `<受信側>-events` トピックで受け取る。
-- `aggregateId` とordering keyには、Walletでは `holdId`、Inventoryでは `reservationId` を使う。
+- `aggregateId` とordering keyには、Walletでは `holdId`、Inventoryでは引当に関する依頼に `reservationId`、出庫に `issueId`、入庫に `receiptId` を使う。
 - 結果が届かないときは、同じIDと同じ内容で依頼を再送する。通貨や在庫は二重に動かず、同じ結果がもう一度届く。
 
 ## 規則

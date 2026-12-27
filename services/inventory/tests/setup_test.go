@@ -19,6 +19,8 @@ import (
 	"github.com/townseed/townseed/services/inventory/internal/infrastructure/persistence"
 )
 
+const allTables = "stocks, stock_movements, reservations, transfers, issues, receipts, starter_grants, outbox, processed_events"
+
 // openDatabase はテスト専用のデータベースを最新の構造にし、データを空にする。
 func openDatabase(t *testing.T, tables string) *pgxpool.Pool {
 	t.Helper()
