@@ -1,4 +1,4 @@
-import type { CropId, Field, GameTime, Planting } from "./api";
+import type { CropId, Field, GameTime, Listing, Order, Planting, Transaction } from "./api";
 
 export const DAY = 24 * 60 * 60;
 
@@ -41,7 +41,62 @@ export function formatRemaining(planting: Planting, now: number, rate: number): 
   return `あと約${hours > 0 ? `${hours}時間` : ""}${minutes % 60 > 0 || hours === 0 ? `${minutes % 60}分` : ""}`;
 }
 
-export type TileLook = "grass" | "water" | "owned" | "other" | "soil" | "sprout" | "growing" | "mature";
+export function formatMoney(amount: number): string {
+  return `${amount.toLocaleString("ja-JP")}シード`;
+}
+
+/** 入力された金額や数量を整数にする。1以上の整数として正確に扱えなければnull。 */
+export function parseAmount(text: string): number | null {
+  if (!/^[0-9]+$/.test(text)) return null;
+  const value = Number(text);
+  return value >= 1 && Number.isSafeInteger(value) ? value : null;
+}
+
+export function listingStatus({ status, rejectReason }: Listing): string {
+  switch (status) {
+    case "reserving":
+      return "在庫を確認しています";
+    case "open":
+      return "販売中";
+    case "withdrawing":
+      return "取り下げています";
+    case "withdrawn":
+      return "取り下げ済み";
+    case "sold_out":
+      return "完売";
+    case "rejected":
+      return rejectReason === "insufficient_stock" ? "在庫が足りず、出品できませんでした" : "出品できない品目でした";
+  }
+}
+
+export function orderStatus({ status, cancelReason }: Order): string {
+  switch (status) {
+    case "completed":
+      return "購入しました";
+    case "compensating":
+      return "取り消しています";
+    case "cancelled":
+      if (cancelReason === "goods_unavailable") return "商品を受け取れず、取り消しました";
+      return cancelReason === "insufficient_funds" ? "残高が足りず、取り消しました" : "口座がなく、取り消しました";
+    default:
+      return "手続き中";
+  }
+}
+
+export function transactionName({ reason, amount }: Transaction): string {
+  switch (reason) {
+    case "starter_funds":
+      return "初期資金";
+    case "parcel_purchase":
+      return "区画の購入";
+    case "goods_purchase":
+      return amount > 0 ? "商品の売り上げ" : "商品の購入";
+    default:
+      return "その他";
+  }
+}
+
+export type TileLook = "grass" | "sale" | "water" | "owned" | "other" | "soil" | "sprout" | "growing" | "mature";
 
 export function fieldLook(field: Field | undefined, now: number): TileLook {
   if (!field) return "owned";

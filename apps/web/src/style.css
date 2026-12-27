@@ -30,7 +30,7 @@ button:disabled { background: #8c9486; cursor: not-allowed; }
 
 .town {
   display: grid;
-  grid-template: auto minmax(0, 1fr) / minmax(0, 1fr) 18rem;
+  grid-template: auto minmax(0, 1fr) / minmax(0, 1fr) 21rem;
   height: 100dvh;
 }
 .town header {
@@ -43,8 +43,31 @@ button:disabled { background: #8c9486; cursor: not-allowed; }
 }
 .town header > * { white-space: nowrap; }
 .town .player { margin-left: auto; overflow: hidden; text-overflow: ellipsis; }
-.town aside { padding: 1rem; overflow-y: auto; display: grid; gap: 1.5rem; align-content: start; }
+.town aside { display: grid; grid-template-rows: auto auto minmax(0, 1fr); min-height: 0; }
+.town nav { display: flex; gap: 0.25rem; padding: 0.5rem 1rem 0; border-bottom: 2px solid #3f6f35; }
+.town nav button { flex: 1; color: #2f3a2c; background: #e3dfcd; border-radius: 4px 4px 0 0; }
+.town nav button[aria-pressed="true"] { color: #fff; background: #3f6f35; }
+.town .notice { margin: 0; padding: 0.5rem 1rem; min-height: 1.5em; background: #fffdf5; }
+.town .panel { padding: 1rem; overflow-y: auto; display: grid; grid-template-columns: minmax(0, 1fr); gap: 1.5rem; align-content: start; }
+.town p { margin: 0 0 0.5rem; }
 .town li { display: flex; justify-content: space-between; align-items: center; gap: 0.5rem; padding: 0.25rem 0; }
+.town .rows li { border-top: 1px solid #ddd8c4; padding: 0.5rem 0; }
+.town .rows li small { display: block; }
+.town .rows li > button, .town .rows li > :last-child:not(:first-child) { flex-shrink: 0; }
+.town .income { color: #2f6b26; font-weight: bold; }
+.town button.plain { width: 100%; color: #2f3a2c; background: #e9e5d4; }
+.town .parcels button { display: flex; justify-content: space-between; align-items: center; gap: 0.5rem; }
+.town .parcels button[aria-pressed="true"] { box-shadow: inset 0 0 0 2px #3f6f35; }
+.town input, .town select { font: inherit; padding: 0.4rem; border: 1px solid #8c9486; border-radius: 4px; background: #fff; box-sizing: border-box; min-width: 0; }
+.town .filter { display: flex; align-items: center; gap: 0.5rem; margin-bottom: 0.5rem; }
+.town .filter select { flex: 1; }
+.town .buy { display: flex; gap: 0.25rem; }
+.town .buy input { width: 4.5rem; }
+.town .sell, .town .sell label { display: grid; gap: 0.25rem; }
+.town .sell { gap: 0.75rem; }
+.town table { width: 100%; border-collapse: collapse; font-size: 0.875rem; }
+.town th, .town td { padding: 0.25rem; text-align: right; font-weight: normal; border-top: 1px solid #ddd8c4; }
+.town th:first-child { text-align: left; }
 .town progress { width: 100%; margin-bottom: 0.5rem; accent-color: #3f6f35; }
 .map { position: relative; overflow: hidden; min-height: 0; }
 .map .canvas { position: absolute; inset: 0; }
@@ -52,5 +75,6 @@ button:disabled { background: #8c9486; cursor: not-allowed; }
 .map .zoom button { width: 2.75rem; height: 2.75rem; padding: 0; font-size: 1.25rem; }
 
 @media (max-width: 700px) {
-  .town { grid-template: auto 45dvh minmax(0, 1fr) / minmax(0, 1fr); }
+  .town header { flex-wrap: wrap; gap: 0.25rem 1rem; }
+  .town { grid-template: auto 40dvh minmax(0, 1fr) / minmax(0, 1fr); }
 }

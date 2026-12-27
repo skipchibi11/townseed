@@ -164,6 +164,17 @@ const signpost = [
   "....nbn....",
 ];
 
+const saleSign = [
+  "nnnnnnnnn",
+  "nwwwwwwwn",
+  "nwyyyyywn",
+  "nwwwwwwwn",
+  "nnnnnnnnn",
+  "...nbn...",
+  "...nbn...",
+  "...nbn...",
+];
+
 const duck = [
   "...yyy....",
   "..yYyny...",
@@ -198,6 +209,11 @@ export function paintTile(c: Dots, look: TileLook, crop: CropId | undefined, var
   ground(c, water);
   if (water) return paintWater(c, variant);
   if (look === "grass") return paintMeadow(c, variant);
+  if (look === "sale") {
+    paintMeadow(c, variant);
+    stamp(c, saleSign, CX, TILE_TOP + 29); // 木と重ならないよう、手前の角に立てる
+    return;
+  }
   if (look === "other") return paintHouse(c, variant);
 
   fence(c);

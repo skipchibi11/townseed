@@ -1,6 +1,6 @@
 import { expect, test } from "vitest";
 import type { Field, Planting } from "./api";
-import { advance, DAY, fieldLook, formatGameTime, formatRemaining, growth, itemName } from "./game";
+import { advance, DAY, fieldLook, formatGameTime, formatRemaining, growth, itemName, parseAmount } from "./game";
 
 const planting: Planting = { id: "p", crop: "carrot", status: "growing", startedAt: DAY, maturesAt: 3 * DAY };
 const field: Field = { id: "f", parcelId: "x", planting };
@@ -38,4 +38,10 @@ test("畑の見た目は成長に応じて変わる", () => {
 test("品目を日本語で表す", () => {
   expect(itemName("wheat")).toBe("小麦");
   expect(itemName("wheat_seed")).toBe("小麦の種");
+});
+
+test("金額と数量は、1以上の整数だけを受け付ける", () => {
+  expect(parseAmount("120")).toBe(120);
+  expect(parseAmount("9007199254740991")).toBe(Number.MAX_SAFE_INTEGER);
+  for (const text of ["", "0", "-1", "1.5", "1e3", "9007199254740992"]) expect(parseAmount(text)).toBeNull();
 });

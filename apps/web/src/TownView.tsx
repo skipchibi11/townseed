@@ -1,14 +1,22 @@
 import { useEffect, useMemo, useState } from "react";
-import type { Api, Player } from "./api";
-import { advance, cropNames, fieldLook, formatGameTime, formatRemaining, growth, itemName } from "./game";
+import type { Account, Api, Player } from "./api";
+import { advance, fieldLook, formatGameTime, formatMoney } from "./game";
+import { HistoryPanel } from "./HistoryPanel";
+import { MarketPanel } from "./MarketPanel";
+import { ParcelPanel } from "./ParcelPanel";
 import { type Tile, TownMap } from "./TownMap";
 import { useTown } from "./useTown";
 
 type Props = { api: Api; player: Player; onLogout: () => void };
 
+const panels = { parcel: "区画", market: "市場", history: "取引履歴" };
+type Panel = keyof typeof panels;
+
 export function TownView({ api, player, onLogout }: Props) {
-  const { town, message, offline, busy, createField, plant, harvest } = useTown(api, onLogout);
+  const actions = useTown(api, onLogout);
+  const { town, message, offline } = actions;
   const [selected, setSelected] = useState<string | null>(null);
+  const [panel, setPanel] = useState<Panel>("parcel");
   const [clock, setClock] = useState(Date.now());
 
   useEffect(() => {
@@ -17,83 +25,68 @@ export function TownView({ api, player, onLogout }: Props) {
   }, []);
 
   const now = town ? advance(town.gameTime, Math.max(0, clock - town.receivedAt)) : 0;
-  const mine = town?.parcels.find((p) => p.ownership === "mine");
-  const look = fieldLook(town?.field, now);
-  const crop = town?.field?.planting?.crop;
   const parcels = town?.parcels;
+  // 時刻が進んでも、見た目が変わらなければ地図を描き直さない
+  const looks = JSON.stringify((town?.fields ?? []).map((f) => [f.parcelId, fieldLook(f, now), f.planting?.crop]));
 
-  const tiles = useMemo<Tile[]>(
-    () =>
-      (parcels ?? []).map((p) => {
-        const { id, x, y } = p;
-        if (p.terrain === "water") return { id, x, y, look: "water" };
-        if (p.ownership === "mine") return { id, x, y, look, crop };
-        return { id, x, y, look: p.ownership === "other" ? "other" : "grass" };
-      }),
-    [parcels, look, crop],
-  );
+  const tiles = useMemo<Tile[]>(() => {
+    const fields = new Map((JSON.parse(looks) as [string, Tile["look"], Tile["crop"]][]).map(([id, look, crop]) => [id, { look, crop }]));
+    return (parcels ?? []).map(({ id, x, y, terrain, ownership, price }) => {
+      if (terrain === "water") return { id, x, y, look: "water" };
+      if (ownership === "mine") return { id, x, y, look: "owned", ...fields.get(id) };
+      if (ownership === "other") return { id, x, y, look: "other" };
+      return { id, x, y, look: price === null ? "grass" : "sale" };
+    });
+  }, [parcels, looks]);
 
   if (!town) return <p role="status">{offline ? "サーバーに接続できません。再接続しています" : "街を読み込んでいます"}</p>;
 
-  const parcel = town.parcels.find((p) => p.id === (selected ?? mine?.id));
-  const { field } = town;
-  const planting = field?.planting;
-  const seedsOf = (id: string) => town.stocks.find((s) => s.item === `${id}_seed`)?.onHand ?? 0;
+  const parcel = town.parcels.find((p) => p.id === selected) ?? town.parcels.find((p) => p.ownership === "mine");
+  const show = (next: Panel) => {
+    if (next !== panel) actions.clearMessage(); // 前の画面での操作の結果を残さない
+    setPanel(next);
+  };
+  const select = (id: string) => {
+    setSelected(id);
+    show("parcel");
+  };
 
   return (
     <div className="town">
       <header>
         <h1>Townseed</h1>
         <span>{formatGameTime(now)}</span>
+        <Balance account={town.account} />
         <span className="player">{player.displayName}</span>
         <button type="button" onClick={onLogout}>ログアウト</button>
       </header>
-      <TownMap tiles={tiles} selected={parcel?.id ?? null} onSelect={setSelected} />
+      <TownMap tiles={tiles} selected={parcel?.id ?? null} onSelect={select} />
       <aside>
-        <section>
-          <h2>{parcel?.ownership === "mine" ? "あなたの区画" : "区画"}</h2>
-          {!mine && <p>区画を準備しています</p>}
-          {parcel?.ownership === "other" && <p>ほかのプレイヤーの区画です</p>}
-          {parcel?.ownership === "none" && <p>{parcel.terrain === "water" ? "川です" : "所有者のいない区画です"}</p>}
-          {parcel?.ownership !== "mine" && mine && (
-            <button type="button" onClick={() => setSelected(mine.id)}>自分の区画を見る</button>
+        <nav aria-label="表示の切り替え">
+          {(Object.keys(panels) as Panel[]).map((key) => (
+            <button key={key} type="button" aria-pressed={panel === key} onClick={() => show(key)}>{panels[key]}</button>
+          ))}
+        </nav>
+        <p role="status" className="notice">{offline ? "サーバーに接続できません。再接続しています" : message}</p>
+        <div className="panel" key={panel}>
+          {panel === "parcel" && <ParcelPanel town={town} now={now} parcel={parcel} onSelect={select} actions={actions} />}
+          {panel === "market" && (
+            <MarketPanel api={api} stocks={town.stocks} account={town.account} onUnauthorized={onLogout} actions={actions} />
           )}
-          {parcel?.ownership === "mine" && !field && (
-            <button type="button" disabled={busy} onClick={() => createField(parcel.id)}>畑を作る</button>
-          )}
-          {parcel?.ownership === "mine" && field && !planting && (
-            <ul className="seeds">
-              {town.crops.map((c) => (
-                <li key={c.id}>
-                  <button type="button" disabled={busy || seedsOf(c.id) === 0} onClick={() => plant(field.id, c.id)}>
-                    {cropNames[c.id]}を植える
-                  </button>
-                  <small>種{seedsOf(c.id)}個、{c.growthDays}日で{c.produce}個</small>
-                </li>
-              ))}
-            </ul>
-          )}
-          {parcel?.ownership === "mine" && planting?.status === "awaiting_seed" && <p>{cropNames[planting.crop]}の種を用意しています</p>}
-          {parcel?.ownership === "mine" && planting?.status === "growing" && (
-            <>
-              <p>{cropNames[planting.crop]}: {formatRemaining(planting, now, town.gameTime.rate)}</p>
-              <progress value={growth(planting, now)} aria-label="成長" />
-              <button type="button" disabled={busy || growth(planting, now) < 1} onClick={() => harvest(planting.id)}>収穫する</button>
-            </>
-          )}
-        </section>
-        <section>
-          <h2>在庫</h2>
-          {town.stocks.length === 0 ? <p>まだ何もありません</p> : (
-            <ul>
-              {town.stocks.map((s) => (
-                <li key={s.item}><span>{itemName(s.item)}</span><span>{s.onHand}</span></li>
-              ))}
-            </ul>
-          )}
-        </section>
-        <p role="status">{offline ? "サーバーに接続できません。再接続しています" : message}</p>
+          {panel === "history" && <HistoryPanel api={api} account={town.account} onUnauthorized={onLogout} />}
+        </div>
       </aside>
     </div>
+  );
+}
+
+function Balance({ account }: { account: Account | null | undefined }) {
+  if (account === null) return <span>口座を準備しています</span>;
+  if (!account) return <span>残高を取得できません</span>;
+  return (
+    <span>
+      残高 {formatMoney(account.available)}
+      {account.held > 0 && <small>（ほかに支払い手続き中 {formatMoney(account.held)}）</small>}
+    </span>
   );
 }

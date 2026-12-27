@@ -1,70 +1,102 @@
-import { useCallback, useEffect, useRef, useState } from "react";
-import { type Api, ApiError, type Crop, type CropId, type Field, type GameTime, type Parcel, type Stock } from "./api";
+import { useCallback, useRef, useState } from "react";
+import {
+  type Account,
+  type Api,
+  ApiError,
+  type Crop,
+  type CropId,
+  type Field,
+  type GameTime,
+  type Parcel,
+  type ParcelPurchase,
+  type Stock,
+} from "./api";
+import { usePoll } from "./usePoll";
 
 export type Town = {
   parcels: Parcel[];
   stocks: Stock[];
   crops: Crop[];
-  field: Field | undefined;
+  fields: Field[];
+  /** 口座の準備中はnull、取得できなければundefined。 */
+  account: Account | null | undefined;
+  /** 結果を待っている区画のID。 */
+  purchasing: string[];
   gameTime: GameTime;
   receivedAt: number;
 };
-
-const POLL_MS = 2000;
 
 /** 街の状態を定期的に取得し、操作を提供する。 */
 export function useTown(api: Api, onUnauthorized: () => void) {
   const [town, setTown] = useState<Town | null>(null);
   const [message, setMessage] = useState("");
-  const [offline, setOffline] = useState(false);
   const [busy, setBusy] = useState(false);
-  const awaitingSeed = useRef<string | null>(null);
-  const plantKey = useRef<{ request: string; key: string } | null>(null);
-  const latest = useRef(0);
+  const awaitingSeed = useRef(new Set<string>());
+  const purchases = useRef(new Map<string, ParcelPurchase>());
+  const keys = useRef(new Map<string, string>());
 
-  const refresh = useCallback(async () => {
-    const sequence = ++latest.current;
-    try {
-      const [parcels, stocks, crops, farm] = await Promise.all([api.parcels(), api.stocks(), api.crops(), api.fields()]);
-      if (sequence !== latest.current) return; // 後から始めた取得を優先する
-      const field = farm.fields[0];
-      if (awaitingSeed.current && field?.planting?.id !== awaitingSeed.current) {
-        setMessage("種が足りず、植えられませんでした");
-        awaitingSeed.current = null;
-      } else if (field?.planting?.status === "awaiting_seed") {
-        awaitingSeed.current = field.planting.id;
-      } else {
-        awaitingSeed.current = null;
+  const load = useCallback(async () => {
+    const [parcels, stocks, crops, farm, account, results] = await Promise.all([
+      api.parcels(),
+      api.stocks(),
+      api.crops(),
+      api.fields(),
+      // Walletが止まっていても、農園の操作は続けられるようにする
+      api.account().catch((error) => {
+        if (error instanceof ApiError && error.status === 401) throw error;
+        return undefined;
+      }),
+      Promise.all([...purchases.current.values()].map((p) => api.purchase(p.id).catch(() => p))),
+    ]);
+    return { parcels, stocks, crops, ...farm, account, results };
+  }, [api]);
+
+  const apply = useCallback(({ results, ...data }: Awaited<ReturnType<typeof load>>) => {
+    for (const purchase of results) {
+      if (purchase.status === "pending") continue;
+      // 支払い待ちの時点で、区画はすでに自分のものになっている
+      if (purchases.current.delete(purchase.id)) {
+        setMessage(purchase.status === "cancelled" ? "代金を確保できず、区画の購入を取り消しました" : "区画を購入しました");
       }
-      setTown({ parcels, stocks, crops, field, gameTime: farm.gameTime, receivedAt: Date.now() });
-      setOffline(false);
-    } catch (error) {
-      if (sequence !== latest.current) return;
-      if (error instanceof ApiError && error.status === 401) onUnauthorized();
-      else setOffline(true);
     }
-  }, [api, onUnauthorized]);
+    const plantings = new Map(data.fields.flatMap((f) => (f.planting ? [[f.planting.id, f.planting.status]] : [])));
+    for (const id of awaitingSeed.current) {
+      if (!plantings.has(id)) setMessage("種が足りず、植えられませんでした");
+    }
+    awaitingSeed.current = new Set([...plantings].filter(([, status]) => status === "awaiting_seed").map(([id]) => id!));
+    setTown({ ...data, purchasing: [...purchases.current.values()].map((p) => p.parcelId), receivedAt: Date.now() });
+  }, []);
 
-  useEffect(() => {
-    void refresh();
-    const timer = setInterval(() => void refresh(), POLL_MS);
-    return () => {
-      clearInterval(timer);
-      latest.current++;
-    };
-  }, [refresh]);
+  const { offline, refresh } = usePoll(load, apply, onUnauthorized);
 
-  const run = async (action: () => Promise<unknown>, done: string) => {
+  /** 操作を行い、結果を表示する。成功したかどうかを返す。 */
+  const run = async (action: () => Promise<unknown>, done: string): Promise<boolean> => {
     setBusy(true);
     try {
       await action();
       setMessage(done);
       await refresh();
+      return true;
     } catch (error) {
       if (error instanceof ApiError && error.status === 401) onUnauthorized();
       else setMessage(error instanceof Error ? error.message : "操作に失敗しました");
+      return false;
     } finally {
       setBusy(false);
+    }
+  };
+
+  /** 応答を受け取れずに同じ操作をやり直した場合は、同じキーで再送する。 */
+  const withKey = async <T,>(request: string, send: (key: string) => Promise<T>): Promise<T> => {
+    const key = keys.current.get(request) ?? crypto.randomUUID();
+    keys.current.set(request, key);
+    try {
+      const result = await send(key);
+      keys.current.delete(request);
+      return result;
+    } catch (error) {
+      if (error instanceof ApiError && error.status >= 400 && error.status < 500) keys.current.delete(request);
+      throw error;
     }
   };
 
@@ -73,21 +105,20 @@ export function useTown(api: Api, onUnauthorized: () => void) {
     message,
     offline,
     busy,
+    run,
+    withKey,
+    clearMessage: () => setMessage(""),
     createField: (parcelId: string) => run(() => api.createField(parcelId), "畑を作りました"),
     plant: (fieldId: string, crop: CropId) =>
       run(async () => {
-        // 応答を受け取れずに押し直した場合は、同じキーで再送する
-        const request = `${fieldId}/${crop}`;
-        if (plantKey.current?.request !== request) plantKey.current = { request, key: crypto.randomUUID() };
-        try {
-          const planting = await api.plant(fieldId, crop, plantKey.current.key);
-          awaitingSeed.current = planting.status === "awaiting_seed" ? planting.id : null;
-          plantKey.current = null;
-        } catch (error) {
-          if (error instanceof ApiError && error.status >= 400 && error.status < 500) plantKey.current = null;
-          throw error;
-        }
+        const planting = await withKey(`plant/${fieldId}/${crop}`, (key) => api.plant(fieldId, crop, key));
+        if (planting.status === "awaiting_seed") awaitingSeed.current.add(planting.id);
       }, "種をまきました"),
     harvest: (plantingId: string) => run(() => api.harvest(plantingId), "収穫しました。まもなく在庫に入ります"),
+    purchaseParcel: (parcelId: string) =>
+      run(async () => {
+        const purchase = await withKey(`parcel/${parcelId}`, (key) => api.purchaseParcel(parcelId, key));
+        purchases.current.set(purchase.id, purchase);
+      }, "区画の購入を受け付けました"),
   };
 }

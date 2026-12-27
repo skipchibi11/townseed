@@ -1,9 +1,13 @@
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { App } from "./App";
+import type { Tile } from "./TownMap";
 
 // Phaserは描画環境が必要なため、地図はブラウザでの確認に任せる
-vi.mock("./TownMap", () => ({ TownMap: () => null }));
+vi.mock("./TownMap", () => ({
+  TownMap: ({ tiles, onSelect }: { tiles: Tile[]; onSelect: (id: string) => void }) =>
+    tiles.map((tile) => <button key={tile.id} type="button" onClick={() => onSelect(tile.id)}>{`地図 ${tile.id} ${tile.look}`}</button>),
+}));
 
 type Handler = (init: RequestInit) => { status?: number; body: unknown };
 let routes: Record<string, Handler>;
@@ -14,8 +18,14 @@ beforeEach(() => {
   routes = {
     "POST /api/devidp/token": () => ({ body: { token: "t" } }),
     "GET /api/player/v1/players/me": () => ({ body: { id: "dev-a", displayName: "たね" } }),
-    "GET /api/land/v1/parcels": () => ({ body: { parcels: [{ id: "parcel", x: 0, y: 0, terrain: "plain", ownership: "mine" }] } }),
-    "GET /api/inventory/v1/stocks": () => ({ body: { stocks: [{ item: "wheat_seed", onHand: 3 }] } }),
+    "GET /api/land/v1/parcels": () => ({ body: { parcels: [{ id: "parcel", x: 0, y: 0, terrain: "plain", ownership: "mine", price: null }] } }),
+    "GET /api/inventory/v1/stocks": () => ({ body: { stocks: [{ item: "wheat_seed", onHand: 3, reserved: 0, available: 3 }] } }),
+    "GET /api/wallet/v1/account": () => ({ body: { balance: 1000, held: 0, available: 1000 } }),
+    "GET /api/wallet/v1/account/transactions": () => ({ body: { transactions: [], nextBefore: null } }),
+    "GET /api/market/v1/listings": () => ({ body: { listings: [] } }),
+    "GET /api/market/v1/listings/mine": () => ({ body: { listings: [] } }),
+    "GET /api/market/v1/orders": () => ({ body: { orders: [] } }),
+    "GET /api/market/v1/market-prices": () => ({ body: { marketPrices: [] } }),
     "GET /api/farm/v1/crops": () => ({
       body: { crops: [{ id: "wheat", growthDays: 5, produce: 9, seeds: 1 }, { id: "tomato", growthDays: 4, produce: 7, seeds: 1 }] },
     }),
@@ -100,4 +110,169 @@ test("トークンが無効ならログイン画面に戻る", async () => {
 
   expect(await screen.findByLabelText("開発用のログイン名")).toBeTruthy();
   expect(sessionStorage.getItem("townseed.token")).toBeNull();
+});
+
+const button = (name: string | RegExp) => screen.getByRole("button", { name }) as HTMLButtonElement;
+const land = { x: 1, y: 0, terrain: "plain", price: null };
+const listing = { id: "l", item: "wheat", unitPrice: 30, quantity: 10, remaining: 10, status: "open", rejectReason: null, mine: false };
+const order = { id: "o", listingId: "l", item: "wheat", quantity: 3, total: 90, status: "completed", cancelReason: null };
+
+async function openTown(panel?: string) {
+  sessionStorage.setItem("townseed.token", "t");
+  render(<App />);
+  await screen.findByRole("button", { name: "市場" });
+  if (panel) fireEvent.click(button(panel));
+}
+
+test("出品中の種は、植えられる数に含めない", async () => {
+  routes["GET /api/inventory/v1/stocks"] = () => ({ body: { stocks: [{ item: "wheat_seed", onHand: 3, reserved: 3, available: 0 }] } });
+  await openTown();
+
+  expect(button("小麦を植える").disabled).toBe(true);
+});
+
+test("選んだ区画の畑を操作する", async () => {
+  routes["GET /api/land/v1/parcels"] = () => ({
+    body: { parcels: [{ ...land, id: "parcel", ownership: "mine" }, { ...land, id: "second", ownership: "mine" }] },
+  });
+  routes["GET /api/farm/v1/fields"] = () => ({
+    body: {
+      gameTime: { seconds: 0, rate: 24 },
+      fields: [{ id: "field", parcelId: "parcel", planting: null }, { id: "field2", parcelId: "second", planting: null }],
+    },
+  });
+  const route = "POST /api/farm/v1/fields/field2/plantings";
+  routes[route] = () => ({ status: 202, body: { id: "p", crop: "wheat", status: "growing", startedAt: 0, maturesAt: 100 } });
+  await openTown();
+
+  fireEvent.click(button("地図 second soil"));
+  fireEvent.click(button("小麦を植える"));
+
+  await waitFor(() => expect(requests.some((r) => r.route === route)).toBe(true));
+});
+
+test("区画を購入し、結果を表示する", async () => {
+  let ownership = "none";
+  routes["GET /api/land/v1/parcels"] = () => ({
+    body: { parcels: [{ ...land, id: "parcel", ownership: "mine" }, { ...land, id: "east", ownership, price: ownership === "none" ? 500 : null }] },
+  });
+  const purchase = { id: "buy", parcelId: "east", price: 500, status: "pending", cancelReason: null };
+  routes["POST /api/land/v1/parcels/east/purchases"] = () => ({ status: 202, body: purchase });
+  routes["GET /api/land/v1/purchases/buy"] = () => {
+    ownership = "mine";
+    return { body: { ...purchase, status: "completed" } };
+  };
+  await openTown();
+
+  fireEvent.click(button("地図 east sale"));
+  fireEvent.click(button("500シードで購入する"));
+
+  expect(await screen.findByText("区画を購入しました")).toBeTruthy();
+});
+
+test("残高が足りない区画は購入できない", async () => {
+  routes["GET /api/wallet/v1/account"] = () => ({ body: { balance: 1000, held: 600, available: 400 } });
+  routes["GET /api/land/v1/parcels"] = () => ({ body: { parcels: [{ ...land, id: "east", ownership: "none", price: 500 }] } });
+  await openTown();
+
+  fireEvent.click(button("地図 east sale"));
+
+  expect(button("500シードで購入する").disabled).toBe(true);
+  expect(screen.getByText("残高が足りません")).toBeTruthy();
+});
+
+test("Walletに接続できなくても、農園は操作できる", async () => {
+  routes["GET /api/wallet/v1/account"] = () => ({ status: 503, body: null });
+  await openTown();
+
+  expect(screen.getByText("残高を取得できません")).toBeTruthy();
+  expect(button("小麦を植える").disabled).toBe(false);
+});
+
+test("数を選んで注文する。応答がなければ同じキーで再送する", async () => {
+  routes["GET /api/market/v1/listings"] = () => ({ body: { listings: [listing, { ...listing, id: "own", mine: true }] } });
+  const route = "POST /api/market/v1/listings/l/orders";
+  await openTown("市場");
+
+  fireEvent.change(await screen.findByLabelText("小麦を買う数"), { target: { value: "11" } });
+  expect(button("買う").disabled).toBe(true);
+  fireEvent.change(screen.getByLabelText("小麦を買う数"), { target: { value: "3" } });
+  expect(screen.getByText("合計90シード")).toBeTruthy();
+  fireEvent.click(button("買う"));
+  await screen.findByText("サーバーに接続できません");
+
+  let body: unknown;
+  routes[route] = (init) => {
+    body = JSON.parse(String(init.body));
+    return { status: 202, body: { ...order, status: "pending" } };
+  };
+  await waitFor(() => expect(button("買う").disabled).toBe(false));
+  fireEvent.click(button("買う"));
+
+  expect(await screen.findByText(/注文を受け付けました/)).toBeTruthy();
+  expect(body).toEqual({ quantity: 3 });
+  const [first, second] = requests.filter((r) => r.route === route);
+  expect(first?.key).toBeTruthy();
+  expect(second?.key).toBe(first?.key);
+});
+
+test("使える在庫の範囲で出品する", async () => {
+  const route = "POST /api/market/v1/listings";
+  let body: unknown;
+  routes[route] = (init) => {
+    body = JSON.parse(String(init.body));
+    return { status: 202, body: { ...listing, status: "reserving", mine: true } };
+  };
+  await openTown("市場");
+
+  fireEvent.change(await screen.findByLabelText("出品する品目"), { target: { value: "wheat_seed" } });
+  fireEvent.change(screen.getByLabelText("1個あたりの販売価格"), { target: { value: "20" } });
+  fireEvent.change(screen.getByLabelText("出品する数"), { target: { value: "4" } });
+  expect(button("出品する").disabled).toBe(true);
+  fireEvent.change(screen.getByLabelText("出品する数"), { target: { value: "2" } });
+  fireEvent.click(button("合計40シードで出品する"));
+
+  expect(await screen.findByText("出品を受け付けました")).toBeTruthy();
+  expect(body).toEqual({ item: "wheat_seed", unitPrice: 20, quantity: 2 });
+});
+
+test("販売中の出品だけを取り下げられる", async () => {
+  const sold = Array.from({ length: 6 }, (_, i) => ({ ...listing, id: `sold${i}`, status: "sold_out", remaining: 0, mine: true }));
+  routes["GET /api/market/v1/listings/mine"] = () => ({ body: { listings: [...sold, { ...listing, mine: true }] } });
+  routes["POST /api/market/v1/listings/l/withdrawal"] = () => ({ status: 202, body: { ...listing, status: "withdrawing" } });
+  await openTown("市場");
+
+  // 終わった出品が多くても、販売中の出品は必ず見える
+  fireEvent.click(await screen.findByRole("button", { name: "取り下げる" }));
+
+  expect(await screen.findByText("取り下げを受け付けました")).toBeTruthy();
+  expect(screen.getAllByText("完売")).toHaveLength(4);
+  fireEvent.click(button("ほかの2件も表示"));
+  expect(screen.getAllByText("完売")).toHaveLength(6);
+});
+
+test("取り消された注文の理由と市場価格を表示する", async () => {
+  routes["GET /api/market/v1/orders"] = () => ({ body: { orders: [{ ...order, status: "cancelled", cancelReason: "insufficient_funds" }] } });
+  routes["GET /api/market/v1/market-prices"] = () => ({ body: { marketPrices: [{ item: "wheat", lastPrice: 30, averagePrice: null, volume: 0 }] } });
+  await openTown("市場");
+
+  expect(await screen.findByText("残高が足りず、取り消しました")).toBeTruthy();
+  expect(screen.getByRole("row", { name: "小麦 30 なし 0" })).toBeTruthy();
+});
+
+test("取引履歴の続きを読み込む", async () => {
+  const at = "2026-12-27T00:00:00Z";
+  routes["GET /api/wallet/v1/account/transactions"] = () => ({
+    body: { transactions: [{ id: 9, amount: -500, reason: "parcel_purchase", occurredAt: at }], nextBefore: 9 },
+  });
+  routes["GET /api/wallet/v1/account/transactions?before=9"] = () => ({
+    body: { transactions: [{ id: 1, amount: 1000, reason: "starter_funds", occurredAt: at }], nextBefore: null },
+  });
+  await openTown("取引履歴");
+
+  fireEvent.click(await screen.findByRole("button", { name: "さらに表示" }));
+
+  expect(await screen.findByText("+1,000シード")).toBeTruthy();
+  expect(screen.getByText("-500シード")).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "さらに表示" })).toBeNull();
 });

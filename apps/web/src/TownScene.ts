@@ -1,4 +1,5 @@
 import * as Phaser from "phaser";
+import type { TileLook } from "./game";
 import type { Tile } from "./TownMap";
 import { ART_H, type Dots, flowersOnly, paintArrow, paintMarker, paintTile, TILE_H, TILE_TOP, TILE_W, tileVariant } from "./tileArt";
 
@@ -7,6 +8,7 @@ const ZOOMS = [0.5, 1, 2, 3, 4, 6, 9];
 const INITIAL_ZOOM = ZOOMS.indexOf(3);
 const DRAG_THRESHOLD = 8;
 const WHEEL_STEP = 80;
+const scenery = new Set<TileLook>(["grass", "sale", "water", "other"]); // 自分の区画ではないマス
 
 export class TownScene extends Phaser.Scene {
   private sprites = new Map<string, Phaser.GameObjects.Image>();
@@ -55,7 +57,7 @@ export class TownScene extends Phaser.Scene {
 
   show(tiles: Tile[], selected: string | null) {
     this.marker.setVisible(false);
-    const mine = tiles.find(({ look }) => look !== "grass" && look !== "water" && look !== "other");
+    const mine = new Set(tiles.filter(({ look }) => !scenery.has(look)).map(({ x, y }) => `${x},${y}`));
     for (const tile of tiles) {
       const x = (tile.x - tile.y) * (TILE_W / 2);
       const y = (tile.x + tile.y) * (TILE_H / 2);
@@ -75,7 +77,7 @@ export class TownScene extends Phaser.Scene {
       sprite.setTexture(texture);
       if (tile.id === selected) {
         this.marker.setPosition(x, y).setVisible(true);
-        this.arrow.setY(tile.look === "grass" || tile.look === "other" ? -TILE_TOP + 4 : -14);
+        this.arrow.setY(scenery.has(tile.look) && tile.look !== "water" ? -TILE_TOP + 4 : -14);
       }
     }
     if (selected !== this.selected && this.marker.visible) this.reveal(this.selected === null);
@@ -127,10 +129,12 @@ export class TownScene extends Phaser.Scene {
     this.cameras.main.setZoom(ZOOMS[this.zoomIndex]!).centerOn(this.center.x, this.center.y);
   }
 
-  private tileTexture({ x, y, look, crop }: Tile, mine: Tile | undefined): string {
+  private tileTexture({ x, y, look, crop }: Tile, mine: Set<string>): string {
     let variant = tileVariant(x, y);
     // 自分の畑が木に隠れないようにする
-    if (look === "grass" && mine && Math.abs(x - mine.x) <= 1 && Math.abs(y - mine.y) <= 1) variant = flowersOnly(variant);
+    if ((look === "grass" || look === "sale") && [-1, 0, 1].some((dx) => [-1, 0, 1].some((dy) => mine.has(`${x + dx},${y + dy}`)))) {
+      variant = flowersOnly(variant);
+    }
     return this.texture(`${look}-${crop ?? ""}-${variant}`, TILE_W, ART_H, (dots) => paintTile(dots, look, crop, variant));
   }
 

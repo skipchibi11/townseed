@@ -25,7 +25,7 @@ test("作物ごとに、成長の段階と収穫時の絵が異なる", () => {
 });
 
 test("どの絵も枠からはみ出さない", () => {
-  for (const look of ["grass", "water", "owned", "other"] as const) {
+  for (const look of ["grass", "sale", "water", "owned", "other"] as const) {
     for (let variant = 0; variant < 16; variant++) paint(look, undefined, variant);
   }
 });

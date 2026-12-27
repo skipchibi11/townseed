@@ -10,6 +10,16 @@ export type Parcel = {
   y: number;
   terrain: "plain" | "water";
   ownership: "none" | "mine" | "other";
+  /** 運営の販売価格。今は購入できない区画ではnull。 */
+  price: number | null;
+};
+
+export type ParcelPurchase = {
+  id: string;
+  parcelId: string;
+  price: number;
+  status: "pending" | "paying" | "completed" | "cancelled";
+  cancelReason: "insufficient_funds" | "account_not_found" | null;
 };
 
 export type Planting = {
@@ -26,7 +36,34 @@ export type GameTime = { seconds: number; rate: number };
 
 export type Player = { id: string; displayName: string };
 
-export type Stock = { item: string; onHand: number };
+export type Stock = { item: string; onHand: number; reserved: number; available: number };
+
+export type Account = { balance: number; held: number; available: number };
+
+export type Transaction = { id: number; amount: number; reason: string; occurredAt: string };
+
+export type Listing = {
+  id: string;
+  item: string;
+  unitPrice: number;
+  quantity: number;
+  remaining: number;
+  status: "reserving" | "open" | "withdrawing" | "withdrawn" | "sold_out" | "rejected";
+  rejectReason: "insufficient_stock" | "unknown_item" | null;
+  mine: boolean;
+};
+
+export type Order = {
+  id: string;
+  listingId: string;
+  item: string;
+  quantity: number;
+  total: number;
+  status: "pending" | "funds_held" | "goods_transferred" | "compensating" | "completed" | "cancelled";
+  cancelReason: "insufficient_funds" | "account_not_found" | "goods_unavailable" | null;
+};
+
+export type MarketPrice = { item: string; lastPrice: number; averagePrice: number | null; volume: number };
 
 export class ApiError extends Error {
   readonly status: number;
@@ -61,6 +98,9 @@ export function createApi(token: string) {
     return payload as T;
   }
 
+  // keyは、応答を受け取れずに再送しても二重に処理されないようにするための値。再送では同じ値を渡す
+  const post = <T,>(path: string, key: string, body?: unknown) => call<T>("POST", path, body, { "Idempotency-Key": key });
+
   return {
     async me(): Promise<Player | null> {
       try {
@@ -76,10 +116,34 @@ export function createApi(token: string) {
     crops: async () => (await call<{ crops: Crop[] }>("GET", "/farm/v1/crops")).crops,
     fields: () => call<{ gameTime: GameTime; fields: Field[] }>("GET", "/farm/v1/fields"),
     createField: (parcelId: string) => call<Field>("POST", "/farm/v1/fields", { parcelId }),
-    /** 再送するときは、二重に植えないよう同じkeyを渡す。 */
-    plant: (fieldId: string, crop: CropId, key: string) =>
-      call<Planting>("POST", `/farm/v1/fields/${fieldId}/plantings`, { crop }, { "Idempotency-Key": key }),
+    plant: (fieldId: string, crop: CropId, key: string) => post<Planting>(`/farm/v1/fields/${fieldId}/plantings`, key, { crop }),
     harvest: (plantingId: string) => call<Planting>("POST", `/farm/v1/plantings/${plantingId}/harvest`),
+    purchaseParcel: (parcelId: string, key: string) => post<ParcelPurchase>(`/land/v1/parcels/${parcelId}/purchases`, key),
+    purchase: (id: string) => call<ParcelPurchase>("GET", `/land/v1/purchases/${id}`),
+    /** 登録の直後で、口座がまだなければnull。 */
+    async account(): Promise<Account | null> {
+      try {
+        return await call<Account>("GET", "/wallet/v1/account");
+      } catch (error) {
+        if (error instanceof ApiError && error.code === "account_not_found") return null;
+        throw error;
+      }
+    },
+    transactions: (before?: number) =>
+      call<{ transactions: Transaction[]; nextBefore: number | null }>(
+        "GET",
+        `/wallet/v1/account/transactions${before === undefined ? "" : `?before=${before}`}`,
+      ),
+    listings: async (item: string) =>
+      (await call<{ listings: Listing[] }>("GET", `/market/v1/listings${item ? `?item=${encodeURIComponent(item)}` : ""}`)).listings,
+    myListings: async () => (await call<{ listings: Listing[] }>("GET", "/market/v1/listings/mine")).listings,
+    orders: async () => (await call<{ orders: Order[] }>("GET", "/market/v1/orders")).orders,
+    marketPrices: async () => (await call<{ marketPrices: MarketPrice[] }>("GET", "/market/v1/market-prices")).marketPrices,
+    createListing: (item: string, unitPrice: number, quantity: number, key: string) =>
+      post<Listing>("/market/v1/listings", key, { item, unitPrice, quantity }),
+    withdraw: (listingId: string) => call<Listing>("POST", `/market/v1/listings/${listingId}/withdrawal`),
+    placeOrder: (listingId: string, quantity: number, key: string) =>
+      post<Order>(`/market/v1/listings/${listingId}/orders`, key, { quantity }),
   };
 }
 
