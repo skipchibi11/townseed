@@ -280,3 +280,46 @@ func TestParcelPurchase(t *testing.T) {
 		return code == 201
 	})
 }
+
+// 引当、一部の移転、解除を、重複配信を交えて確かめる。依頼するMarketはまだないため、Pub/Subへ直接送る。
+func TestInventoryCommands(t *testing.T) {
+	t.Parallel()
+	seller, _ := setUp(t, "frank-"+uuid.New().String()[:8])
+	buyerName := "grace-" + uuid.New().String()[:8]
+	buyer := login(t, buyerName)
+	sellerID := expect(t, 200, seller, "GET", player+"/v1/players/me", nil)["id"]
+
+	reservation := uuid.New().String()
+	command := func(eventType string, data object) {
+		t.Helper()
+		data["reservationId"] = reservation
+		event, _ := json.Marshal(object{
+			"eventId": uuid.New().String(), "eventType": eventType, "occurredAt": time.Now().UTC(),
+			"aggregateId": reservation, "correlationId": uuid.New().String(), "data": data,
+		})
+		for range 3 {
+			publish(t, "inventory-commands", reservation, event)
+		}
+	}
+	seeds := func(token string, onHand, reserved float64) func() bool {
+		return func() bool {
+			for _, s := range expect(t, 200, token, "GET", inventory+"/v1/stocks", nil)["stocks"].([]any) {
+				if stock := s.(object); stock["item"] == "tomato_seed" {
+					return stock["onHand"] == onHand && stock["reserved"] == reserved
+				}
+			}
+			return false
+		}
+	}
+	command("inventory.reservation_requested.v1", object{"ownerId": sellerID, "item": "tomato_seed", "quantity": 3})
+	eventually(t, "seeds reserved", seeds(seller, 3, 3))
+	command("inventory.transfer_requested.v1", object{"transferId": uuid.New().String(), "recipientId": "dev-" + buyerName, "quantity": 1})
+	eventually(t, "seed received", seeds(buyer, 1, 0))
+	command("inventory.release_requested.v1", object{})
+	eventually(t, "reservation released", seeds(seller, 2, 0))
+	// 二重に移る場合に備え、届くはずの時間を待ってから確認する
+	time.Sleep(time.Second)
+	if !seeds(seller, 2, 0)() || !seeds(buyer, 1, 0)() {
+		t.Fatal("seeds were moved more than once")
+	}
+}

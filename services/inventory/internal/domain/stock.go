@@ -31,6 +31,16 @@ func SeedItems() []ItemID {
 	return items
 }
 
+// KnownItem は、扱っている品目かを返す。
+func KnownItem(item ItemID) bool {
+	for _, crop := range crops {
+		if item == ItemID(crop) || item == seedOf(crop) {
+			return true
+		}
+	}
+	return false
+}
+
 // ItemsOfCrop は、Farmの作物に対応する収穫物と種の品目を返す。
 func ItemsOfCrop(crop string) (produce, seed ItemID, err error) {
 	for _, known := range crops {
@@ -45,10 +55,14 @@ func seedOf(crop string) ItemID { return ItemID(crop + "_seed") }
 
 // Stock は、あるプレイヤーが持つ、ある品目の在庫。
 type Stock struct {
-	Owner  PlayerID
-	Item   ItemID
-	OnHand int64
+	Owner    PlayerID
+	Item     ItemID
+	OnHand   int64
+	Reserved int64 // 在庫のうち引当済みの数
 }
+
+// Available は、引当済みの数を除いた使える数を返す。
+func (s Stock) Available() int64 { return s.OnHand - s.Reserved }
 
 // Receive は在庫を増やす。
 func (s *Stock) Receive(quantity int64) error {
@@ -59,12 +73,12 @@ func (s *Stock) Receive(quantity int64) error {
 	return nil
 }
 
-// Issue は在庫を減らす。足りなければ何も変えない。
+// Issue は使える在庫を減らす。足りなければ何も変えない。
 func (s *Stock) Issue(quantity int64) error {
 	if quantity < 1 {
 		return ErrInvalidQuantity
 	}
-	if s.OnHand < quantity {
+	if s.Available() < quantity {
 		return ErrInsufficientStock
 	}
 	s.OnHand -= quantity

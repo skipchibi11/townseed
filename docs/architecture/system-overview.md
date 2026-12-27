@@ -2,7 +2,7 @@
 
 ## 全体構成
 
-Phase 2完了時点の目標構成。Phase 1の部分、Wallet、土地の購入は実装済みで、Marketはまだない。
+Phase 2完了時点の目標構成。Phase 1の部分、Wallet、土地の購入、在庫の引当は実装済みで、Marketはまだない。
 
 ```mermaid
 flowchart TB

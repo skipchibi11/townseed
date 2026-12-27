@@ -10,8 +10,10 @@ import (
 )
 
 type stockBody struct {
-	Item   domain.ItemID `json:"item"`
-	OnHand int64         `json:"onHand"`
+	Item      domain.ItemID `json:"item"`
+	OnHand    int64         `json:"onHand"`
+	Reserved  int64         `json:"reserved"`
+	Available int64         `json:"available"`
 }
 
 // NewHandler はInventoryサービスのルーティングを組み立てる。
@@ -27,7 +29,7 @@ func NewHandler(service *application.Service, database Pinger, authenticate Auth
 		}
 		body := make([]stockBody, len(stocks))
 		for i, s := range stocks {
-			body[i] = stockBody{s.Item, s.OnHand}
+			body[i] = stockBody{s.Item, s.OnHand, s.Reserved, s.Available()}
 		}
 		writeJSON(w, http.StatusOK, map[string]any{"stocks": body})
 	}))

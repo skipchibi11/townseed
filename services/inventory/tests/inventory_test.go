@@ -27,7 +27,7 @@ func planting(player string) application.InboundEvent {
 }
 
 func TestInventoryEvents(t *testing.T) {
-	pool := openDatabase(t, "stocks, stock_movements, starter_grants, outbox, processed_events")
+	pool := openDatabase(t, "stocks, stock_movements, reservations, transfers, starter_grants, outbox, processed_events")
 	service := application.NewService(persistence.NewStore(pool), time.Now)
 	handler := httpapi.NewHandler(service, pool, authenticate, slog.New(slog.DiscardHandler))
 	send := func(events ...application.InboundEvent) {

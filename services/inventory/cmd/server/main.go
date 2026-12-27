@@ -70,6 +70,9 @@ func run(logger *slog.Logger) error {
 	background.Go(func() {
 		messaging.RunSubscriber(ctx, client, "inventory.farm-events", service.HandleEvent, logger)
 	})
+	background.Go(func() {
+		messaging.RunSubscriber(ctx, client, "inventory.inventory-commands", service.HandleEvent, logger)
+	})
 
 	authenticate := httpapi.NewTokenVerifier(env["AUTH_ISSUER"], env["AUTH_AUDIENCE"], env["AUTH_JWKS_URL"])
 	server := &http.Server{

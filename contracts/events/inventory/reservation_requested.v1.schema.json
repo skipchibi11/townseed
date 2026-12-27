@@ -1,0 +1,82 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "inventory.reservation_requested.v1",
+  "description": "在庫の引当の依頼。Inventoryが受け、reservation_placedかreservation_rejectedで答える",
+  "type": "object",
+  "required": [
+    "eventId",
+    "eventType",
+    "occurredAt",
+    "aggregateId",
+    "correlationId",
+    "data"
+  ],
+  "properties": {
+    "eventId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "eventType": {
+      "const": "inventory.reservation_requested.v1"
+    },
+    "occurredAt": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "aggregateId": {
+      "type": "string"
+    },
+    "correlationId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "data": {
+      "type": "object",
+      "required": [
+        "reservationId",
+        "ownerId",
+        "item",
+        "quantity"
+      ],
+      "properties": {
+        "reservationId": {
+          "type": "string",
+          "description": "引当ID。依頼元が決め、引当・移転・解除を通して使う",
+          "format": "uuid"
+        },
+        "ownerId": {
+          "type": "string",
+          "description": "在庫を持つプレイヤーのID",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "item": {
+          "type": "string",
+          "description": "品目",
+          "minLength": 1
+        },
+        "quantity": {
+          "type": "integer",
+          "format": "int64",
+          "description": "数量",
+          "minimum": 1
+        }
+      }
+    }
+  },
+  "examples": [
+    {
+      "eventId": "0199f6c2-0000-7000-8000-00000000000a",
+      "eventType": "inventory.reservation_requested.v1",
+      "occurredAt": "2026-12-27T13:00:00Z",
+      "aggregateId": "0199f6c2-0000-7000-8000-000000000004",
+      "correlationId": "0199f6c2-0000-7000-8000-00000000000b",
+      "data": {
+        "reservationId": "0199f6c2-0000-7000-8000-000000000004",
+        "ownerId": "alice",
+        "item": "wheat",
+        "quantity": 8
+      }
+    }
+  ]
+}

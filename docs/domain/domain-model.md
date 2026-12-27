@@ -1,6 +1,6 @@
 # ドメインモデル
 
-Phase 1〜2の範囲を対象とする。Player、Parcel、Field、Stock、Account、Hold、LedgerEntry、ParcelPurchaseは実装済み。引当とMarketはPhase 2の後の段階で、`use`（用途）は必要になった時点で実装する。
+Phase 1〜2の範囲を対象とする。Player、Parcel、Field、Stock、Account、Hold、LedgerEntry、ParcelPurchase、Reservation、Transferは実装済み。MarketはPhase 2の後の段階で、`use`（用途）は必要になった時点で実装する。
 
 ## 集約
 
@@ -59,6 +59,15 @@ classDiagram
         }
         class Reservation {
             ReservationId id
+            PlayerId owner
+            ItemId item
+            int64 quantity
+            int64 remaining
+            ReservationStatus status
+        }
+        class Transfer {
+            TransferId id
+            PlayerId recipient
             int64 quantity
         }
     }
@@ -100,7 +109,8 @@ classDiagram
     }
 
     Field "1" *-- "0..1" Planting : 現在の栽培
-    Stock "1" *-- "*" Reservation
+    Stock "1" <.. "*" Reservation : 所有者と品目
+    Transfer ..> Reservation : ReservationId
     ParcelPurchase ..> Parcel : ParcelId
     Order ..> Listing : ListingId
     LedgerEntry ..> Account : AccountId
@@ -117,6 +127,8 @@ classDiagram
 | ParcelPurchase | 購入できるのは、所有者のいない販売用の平地だけ。1つの区画で同時に進む購入は1つ |
 | Field | 1区画に1つ。同時に進む栽培は1つ。種まきと収穫ができるのは耕作者だけ。成熟前は収穫できず、同じ栽培を2回収穫できない |
 | Stock | `0 ≤ reserved ≤ onHand`。出庫と引当は利用可能数の範囲内 |
+| Reservation | `0 ≤ remaining ≤ quantity`。移転できるのは残りの範囲内。解除すると残りは0になる |
+| Transfer | 所有者自身には移せない。同じIDの移転は1回だけ |
 | Listing | `remaining ≥ 0`。販売価格は1以上 |
 | Order | 状態は決まった順にだけ進む。自分の出品は購入できない |
 | Account | `0 ≤ held ≤ balance`。運営の口座だけは負の残高を認める。全口座の残高の合計は0 |
@@ -187,3 +199,8 @@ stateDiagram-v2
 | `wallet.hold_rejected` | Wallet | 残高不足か、口座がなく確保できなかった |
 | `wallet.hold_settled` | Wallet | 確保した代金を支払先へ移した |
 | `wallet.hold_released` | Wallet | 確保をやめた |
+| `inventory.reservation_placed` | Inventory | 在庫を引き当てた |
+| `inventory.reservation_rejected` | Inventory | 在庫が足りないか、知らない品目で引き当てられなかった |
+| `inventory.reservation_released` | Inventory | 引当の残りを解除した |
+| `inventory.transfer_completed` | Inventory | 引当済みの在庫を移した |
+| `inventory.transfer_rejected` | Inventory | 引当の残りが足りないか、解除済みで移せなかった |

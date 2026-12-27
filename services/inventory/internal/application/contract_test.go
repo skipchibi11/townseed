@@ -16,6 +16,15 @@ func TestEventContracts(t *testing.T) {
 		"farm/crop_harvested":     &cropHarvestedData{},
 		"inventory/seed_consumed": &seedResultData{},
 		"inventory/seed_rejected": &seedResultData{},
+
+		"inventory/reservation_requested": &reservationRequestedData{},
+		"inventory/transfer_requested":    &transferRequestedData{},
+		"inventory/release_requested":     &reservationData{},
+		"inventory/reservation_placed":    &reservationData{},
+		"inventory/reservation_rejected":  &reservationRejectedData{},
+		"inventory/reservation_released":  &reservationData{},
+		"inventory/transfer_completed":    &transferData{},
+		"inventory/transfer_rejected":     &transferRejectedData{},
 	} {
 		t.Run(name, func(t *testing.T) {
 			file, err := os.ReadFile("../../../../contracts/events/" + name + ".v1.schema.json")

@@ -26,6 +26,15 @@ type Tx interface {
 	// LockStock は在庫をロックして返す。まだなければ0個の在庫を作る。
 	LockStock(ctx context.Context, owner domain.PlayerID, item domain.ItemID) (domain.Stock, error)
 	SaveStock(ctx context.Context, stock domain.Stock, movement Movement) error
+	// SaveReserved は引当数だけを保存する。在庫数は変わらないため、履歴を残さない。
+	SaveReserved(ctx context.Context, stock domain.Stock) error
+	// LockReservation は、引当がなければfalseを返す。
+	LockReservation(ctx context.Context, id domain.ReservationID) (domain.Reservation, bool, error)
+	AddReservation(ctx context.Context, reservation domain.Reservation) error
+	SaveReservation(ctx context.Context, reservation domain.Reservation) error
+	// FindTransfer は、移転がなければfalseを返す。
+	FindTransfer(ctx context.Context, id domain.TransferID) (domain.Transfer, bool, error)
+	AddTransfer(ctx context.Context, transfer domain.Transfer) error
 	AppendEvent(ctx context.Context, event Event) error
 }
 
@@ -70,7 +79,7 @@ type seedResultData struct {
 	PlantingID string `json:"plantingId"`
 }
 
-// HandleEvent は他サービスのイベントを処理する。関係のない種類は無視する。
+// HandleEvent は他サービスのイベントと依頼を処理する。関係のない種類は無視する。
 func (s *Service) HandleEvent(ctx context.Context, event InboundEvent) error {
 	switch event.Type {
 	case "player.registered.v1":
@@ -84,6 +93,18 @@ func (s *Service) HandleEvent(ctx context.Context, event InboundEvent) error {
 	case "farm.crop_harvested.v1":
 		return handle(ctx, s, event, func(tx Tx, data cropHarvestedData) error {
 			return s.receiveHarvest(ctx, tx, event, data)
+		})
+	case "inventory.reservation_requested.v1":
+		return handle(ctx, s, event, func(tx Tx, data reservationRequestedData) error {
+			return s.placeReservation(ctx, tx, data)
+		})
+	case "inventory.transfer_requested.v1":
+		return handle(ctx, s, event, func(tx Tx, data transferRequestedData) error {
+			return s.transfer(ctx, tx, event, data)
+		})
+	case "inventory.release_requested.v1":
+		return handle(ctx, s, event, func(tx Tx, data reservationData) error {
+			return s.releaseReservation(ctx, tx, data.ReservationID)
 		})
 	}
 	return nil

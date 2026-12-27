@@ -24,12 +24,13 @@ subscription() {
   }"
 }
 
-for name in player-events land-events inventory-events farm-events wallet-events wallet-commands dead-letter; do topic "$name"; done
+for name in player-events land-events inventory-events farm-events inventory-commands wallet-events wallet-commands dead-letter; do topic "$name"; done
 
 subscription land.player-events
 subscription land.wallet-events
 subscription inventory.player-events
 subscription inventory.farm-events
+subscription inventory.inventory-commands
 subscription farm.land-events
 subscription farm.inventory-events
 subscription wallet.player-events
