@@ -1,6 +1,6 @@
 # ドメインモデル
 
-Phase 1〜2と、Phase 3で実装した分を対象とする。Player、Parcel、Field、Stock、Account、Hold、LedgerEntry、ParcelPurchase、Reservation、Transfer、Issue、Receipt、Listing、Orderは実装済み。
+Phase 1〜2と、Phase 3で実装した分を対象とする。Player、Parcel、Field、Stock、Account、Hold、LedgerEntry、ParcelPurchase、Reservation、Transfer、Issue、Receipt、Listing、Order、Workshop、Runは実装済み。
 
 ## 集約
 
@@ -100,6 +100,26 @@ classDiagram
             OrderStatus status
         }
     }
+    namespace ProductionContext {
+        class Workshop {
+            WorkshopId id
+            ParcelId parcelId
+            PlayerId owner
+            Money price
+            WorkshopStatus status
+            startRun(recipe, batches)
+        }
+        class Run {
+            RunId id
+            ItemId recipe
+            int64 batches
+            int64 output
+            RunStatus status
+            GameTime startedAt
+            GameTime completesAt
+            finish(now)
+        }
+    }
     namespace WalletContext {
         class Account {
             AccountId id
@@ -126,6 +146,8 @@ classDiagram
     Transfer ..> Reservation : ReservationId
     ParcelPurchase ..> Parcel : ParcelId
     Order ..> Listing : ListingId
+    Run ..> Workshop : WorkshopId
+    Workshop ..> Parcel : ParcelId
     LedgerEntry ..> Account : AccountId
 ```
 
@@ -146,6 +168,8 @@ classDiagram
 | Receipt | 数量は1以上。同じIDの入庫は1回だけ |
 | Listing | `remaining ≥ 0`。販売価格は1以上 |
 | Order | 状態は決まった順にだけ進む。自分の出品は購入できない |
+| Workshop | 1区画に1つ。商工業地に、その所有者だけが設置できる。代金を確保するまで使えない |
+| Run | 1つの加工場で同時に進む製造は1つ。1〜10回分。状態は決まった順にだけ進み、期限より前に完成しない |
 | Account | `0 ≤ held ≤ balance`。運営の口座だけは負の残高を認める。全口座の残高の合計は0 |
 | Hold | 支払先と金額は後から変えない。支払いと解除は、確保中のものにどちらか1回だけ |
 | LedgerEntry | 金額は1以上。作成後に変更しない。移動元と移動先は異なる口座 |
@@ -208,12 +232,36 @@ stateDiagram-v2
     Cancelled --> [*]
 ```
 
+## 加工場の設置の状態
+
+```mermaid
+stateDiagram-v2
+    [*] --> Pending: 設置を受け付け
+    Pending --> Paying: 代金を確保。この時点から使える
+    Pending --> Cancelled: 残高不足、または口座がない
+    Paying --> Ready: 代金を支払い
+    Cancelled --> [*]: 同じ区画でやり直せる
+```
+
+## 製造の状態
+
+```mermaid
+stateDiagram-v2
+    [*] --> AwaitingMaterials: 製造を受け付け
+    AwaitingMaterials --> InProgress: すべての材料を出庫
+    AwaitingMaterials --> Rejected: 材料が足りない
+    InProgress --> Storing: 期限を過ぎて完成
+    Storing --> Completed: 完成品を入庫
+    Completed --> [*]
+    Rejected --> [*]
+```
+
 ## ドメインイベント（Phase 1）
 
 | イベント | 発行元 | 受信側の処理 |
 |---|---|---|
 | `player.registered` | Player | Landが初期区画を、Inventoryが種を付与する |
-| `land.parcel_owner_changed` | Land | Farmが耕作者と、農地かどうかを更新する |
+| `land.parcel_owner_changed` | Land | Farmが耕作者と農地かどうかを、Productionが所有者と商工業地かどうかを更新する |
 | `farm.planting_requested` | Farm | Inventoryが種を出庫する |
 | `inventory.seed_consumed` | Inventory | Farmが成長を開始する |
 | `inventory.seed_rejected` | Inventory | Farmが栽培を取り消す |

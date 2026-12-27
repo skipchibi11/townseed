@@ -1,6 +1,6 @@
 import { type FormEvent, type ReactNode, useCallback, useState } from "react";
 import type { Account, Api, Listing, MarketPrice, Order, Stock } from "./api";
-import { cropNames, formatMoney, itemName, listingStatus, orderStatus, parseAmount } from "./game";
+import { cropNames, formatMoney, goodsNames, itemName, listingStatus, orderStatus, parseAmount } from "./game";
 import { usePoll } from "./usePoll";
 import type { useTown } from "./useTown";
 
@@ -14,7 +14,7 @@ type Props = {
   actions: Pick<ReturnType<typeof useTown>, "busy" | "run" | "withKey">;
 };
 
-const items = Object.keys(cropNames).flatMap((crop) => [crop, `${crop}_seed`]);
+const items = [...Object.keys(cropNames).flatMap((crop) => [crop, `${crop}_seed`]), ...Object.keys(goodsNames)];
 
 export function MarketPanel({ api, stocks, account, onUnauthorized, actions }: Props) {
   const [market, setMarket] = useState<Market | null>(null);

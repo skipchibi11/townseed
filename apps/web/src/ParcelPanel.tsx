@@ -2,13 +2,14 @@ import { useState } from "react";
 import type { Crop, LandUse, Parcel, Stock } from "./api";
 import { cropNames, fieldLook, formatMoney, formatRemaining, growth, itemName, landUseNames } from "./game";
 import type { Town, useTown } from "./useTown";
+import { WorkshopPanel, workshopSummary } from "./WorkshopPanel";
 
 type Props = {
   town: Town;
   now: number;
   parcel: Parcel | undefined;
   onSelect: (id: string) => void;
-  actions: Pick<ReturnType<typeof useTown>, "busy" | "createField" | "plant" | "harvest" | "purchaseParcel">;
+  actions: Pick<ReturnType<typeof useTown>, "busy" | "createField" | "plant" | "harvest" | "purchaseParcel" | "installWorkshop" | "startRun">;
 };
 
 export function ParcelPanel({ town, now, parcel, onSelect, actions }: Props) {
@@ -21,7 +22,9 @@ export function ParcelPanel({ town, now, parcel, onSelect, actions }: Props) {
         {mine.length === 0 && <p>区画を準備しています</p>}
         {parcel?.ownership === "other" && <p>ほかのプレイヤーの区画です</p>}
         {parcel?.ownership === "none" && <Unowned key={parcel.id} town={town} parcel={parcel} actions={actions} />}
-        {parcel?.ownership === "mine" && parcel.use === "business" && <p>商工業地です。加工場と店舗は、まだ設置できません</p>}
+        {parcel?.ownership === "mine" && parcel.use === "business" && (
+          <WorkshopPanel key={parcel.id} town={town} now={now} parcel={parcel} actions={actions} />
+        )}
         {parcel?.ownership === "mine" && parcel.use !== "business" && <Farming town={town} now={now} parcel={parcel} actions={actions} />}
       </section>
       {(mine.length > 1 || (mine.length === 1 && parcel?.ownership !== "mine")) && (
@@ -57,14 +60,14 @@ export function ParcelPanel({ town, now, parcel, onSelect, actions }: Props) {
 }
 
 function summary(town: Town, parcel: Parcel, now: number): string {
-  if (parcel.use === "business") return landUseNames.business;
+  if (parcel.use === "business") return workshopSummary(town, parcel, now);
   const planting = town.fields.find((f) => f.parcelId === parcel.id)?.planting;
   if (planting?.status === "growing") return `${cropNames[planting.crop]} ${formatRemaining(planting, now, town.gameTime.rate)}`;
   if (planting) return `${cropNames[planting.crop]} 準備中`;
   return fieldLook(town.fields.find((f) => f.parcelId === parcel.id), now) === "owned" ? "畑なし" : "何も植えていません";
 }
 
-const useNotes: Record<LandUse, string> = { farmland: "畑を作れます", business: "加工場と店舗を置けるようになります（準備中）" };
+const useNotes: Record<LandUse, string> = { farmland: "畑を作れます", business: "加工場を設置できます。店舗は準備中です" };
 
 type DetailProps = { town: Town; parcel: Parcel; actions: Props["actions"] };
 

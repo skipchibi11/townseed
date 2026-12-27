@@ -10,11 +10,19 @@ export const cropNames: Record<CropId, string> = {
   strawberry: "イチゴ",
 };
 
+export const goodsNames: Record<string, string> = {
+  flour: "小麦粉",
+  bread: "パン",
+  tomato_sauce: "トマトソース",
+  vegetable_soup: "野菜スープ",
+  strawberry_jam: "イチゴジャム",
+};
+
 export const landUseNames: Record<LandUse, string> = { farmland: "農地", business: "商工業地" };
 
 export function itemName(item: string): string {
   const crop = item.replace(/_seed$/, "") as CropId;
-  const name = cropNames[crop] ?? item;
+  const name = cropNames[crop] ?? goodsNames[item] ?? item;
   return item.endsWith("_seed") ? `${name}の種` : name;
 }
 
@@ -31,16 +39,26 @@ export function formatGameTime(seconds: number): string {
 
 /** 成熟までの割合（0〜1）。成長が始まっていなければ0。 */
 export function growth(planting: Planting, now: number): number {
-  if (planting.startedAt === null || planting.maturesAt === null) return 0;
-  return Math.min(1, Math.max(0, (now - planting.startedAt) / (planting.maturesAt - planting.startedAt)));
+  return progress(planting.startedAt, planting.maturesAt, now);
+}
+
+/** 始まりから終わりまでの割合（0〜1）。始まっていなければ0。 */
+export function progress(start: number | null, end: number | null, now: number): number {
+  if (start === null || end === null) return 0;
+  return Math.min(1, Math.max(0, (now - start) / (end - start)));
+}
+
+/** ゲーム内の秒数を、現実時間のおよその長さで表す。 */
+export function formatDuration(seconds: number, rate: number): string {
+  const minutes = Math.max(1, Math.ceil(seconds / rate / 60));
+  const hours = Math.floor(minutes / 60);
+  return `約${hours > 0 ? `${hours}時間` : ""}${minutes % 60 > 0 ? `${minutes % 60}分` : ""}`;
 }
 
 /** 成熟までの現実時間を表す。 */
 export function formatRemaining(planting: Planting, now: number, rate: number): string {
-  const minutes = Math.ceil(((planting.maturesAt ?? now) - now) / rate / 60);
-  if (minutes <= 0) return "収穫できます";
-  const hours = Math.floor(minutes / 60);
-  return `あと約${hours > 0 ? `${hours}時間` : ""}${minutes % 60 > 0 || hours === 0 ? `${minutes % 60}分` : ""}`;
+  const left = (planting.maturesAt ?? now) - now;
+  return left <= 0 ? "収穫できます" : `あと${formatDuration(left, rate)}`;
 }
 
 export function formatMoney(amount: number): string {
@@ -91,6 +109,8 @@ export function transactionName({ reason, amount }: Transaction): string {
       return "初期資金";
     case "parcel_purchase":
       return "区画の購入";
+    case "workshop_installation":
+      return "加工場の設置";
     case "goods_purchase":
       return amount > 0 ? "商品の売り上げ" : "商品の購入";
     default:

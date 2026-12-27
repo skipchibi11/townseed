@@ -70,6 +70,28 @@ export type Order = {
 
 export type MarketPrice = { item: string; lastPrice: number; averagePrice: number | null; volume: number };
 
+export type Recipe = { id: string; ingredients: { item: string; quantity: number }[]; output: number; days: number };
+
+export type Run = {
+  id: string;
+  recipe: string;
+  batches: number;
+  output: number;
+  status: "awaiting_materials" | "in_progress" | "storing" | "completed" | "rejected";
+  startedAt: number | null;
+  completesAt: number | null;
+};
+
+export type Workshop = {
+  id: string;
+  parcelId: string;
+  status: "pending" | "paying" | "ready" | "cancelled";
+  /** 最新の製造。終わったものを含む。 */
+  run: Run | null;
+};
+
+export type Production = { price: number; workshops: Workshop[]; recipes: Recipe[] };
+
 export class ApiError extends Error {
   readonly status: number;
   readonly code: string;
@@ -126,6 +148,16 @@ export function createApi(token: string) {
     purchaseParcel: (parcelId: string, use: LandUse, key: string) =>
       post<ParcelPurchase>(`/land/v1/parcels/${parcelId}/purchases`, key, { use }),
     purchase: (id: string) => call<ParcelPurchase>("GET", `/land/v1/purchases/${id}`),
+    async production(): Promise<Production> {
+      const [{ price, workshops }, { recipes }] = await Promise.all([
+        call<{ price: number; workshops: Workshop[] }>("GET", "/production/v1/workshops"),
+        call<{ recipes: Recipe[] }>("GET", "/production/v1/recipes"),
+      ]);
+      return { price, workshops, recipes };
+    },
+    installWorkshop: (parcelId: string, key: string) => post<Workshop>("/production/v1/workshops", key, { parcelId }),
+    startRun: (workshopId: string, recipe: string, batches: number, key: string) =>
+      post<Run>(`/production/v1/workshops/${workshopId}/runs`, key, { recipe, batches }),
     /** 登録の直後で、口座がまだなければnull。 */
     async account(): Promise<Account | null> {
       try {

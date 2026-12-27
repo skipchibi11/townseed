@@ -37,6 +37,9 @@ subscription wallet.player-events
 subscription wallet.wallet-commands
 subscription market.wallet-events
 subscription market.inventory-events
+subscription production.land-events
+subscription production.wallet-events
+subscription production.inventory-events
 
 # 失敗し続けたイベントを調査するための受け皿。最後に作り、ヘルスチェックの目印にする
 curl -fsS -o /dev/null -X PUT -H 'Content-Type: application/json' \

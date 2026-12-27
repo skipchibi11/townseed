@@ -10,6 +10,7 @@ import {
   type LandUse,
   type Parcel,
   type ParcelPurchase,
+  type Production,
   type Stock,
 } from "./api";
 import { usePoll } from "./usePoll";
@@ -21,10 +22,18 @@ export type Town = {
   fields: Field[];
   /** 口座の準備中はnull、取得できなければundefined。 */
   account: Account | null | undefined;
+  /** 加工場とレシピ。取得できなければundefined。 */
+  production: Production | undefined;
   /** 結果を待っている区画のID。 */
   purchasing: string[];
   gameTime: GameTime;
   receivedAt: number;
+};
+
+/** 一部のサービスが止まっていても、ほかの操作は続けられるようにする。 */
+const orUndefined = (error: unknown) => {
+  if (error instanceof ApiError && error.status === 401) throw error;
+  return undefined;
 };
 
 /** 街の状態を定期的に取得し、操作を提供する。 */
@@ -37,19 +46,16 @@ export function useTown(api: Api, onUnauthorized: () => void) {
   const keys = useRef(new Map<string, string>());
 
   const load = useCallback(async () => {
-    const [parcels, stocks, crops, farm, account, results] = await Promise.all([
+    const [parcels, stocks, crops, farm, account, production, results] = await Promise.all([
       api.parcels(),
       api.stocks(),
       api.crops(),
       api.fields(),
-      // Walletが止まっていても、農園の操作は続けられるようにする
-      api.account().catch((error) => {
-        if (error instanceof ApiError && error.status === 401) throw error;
-        return undefined;
-      }),
+      api.account().catch(orUndefined),
+      api.production().catch(orUndefined),
       Promise.all([...purchases.current.values()].map((p) => api.purchase(p.id).catch(() => p))),
     ]);
-    return { parcels, stocks, crops, ...farm, account, results };
+    return { parcels, stocks, crops, ...farm, account, production, results };
   }, [api]);
 
   const apply = useCallback(({ results, ...data }: Awaited<ReturnType<typeof load>>) => {
@@ -116,6 +122,10 @@ export function useTown(api: Api, onUnauthorized: () => void) {
         if (planting.status === "awaiting_seed") awaitingSeed.current.add(planting.id);
       }, "種をまきました"),
     harvest: (plantingId: string) => run(() => api.harvest(plantingId), "収穫しました。まもなく在庫に入ります"),
+    installWorkshop: (parcelId: string) =>
+      run(() => withKey(`workshop/${parcelId}`, (key) => api.installWorkshop(parcelId, key)), "加工場の設置を受け付けました"),
+    startRun: (workshopId: string, recipe: string, batches: number) =>
+      run(() => withKey(`run/${workshopId}/${recipe}/${batches}`, (key) => api.startRun(workshopId, recipe, batches, key)), "製造を受け付けました"),
     purchaseParcel: (parcelId: string, use: LandUse) =>
       run(async () => {
         const purchase = await withKey(`parcel/${parcelId}/${use}`, (key) => api.purchaseParcel(parcelId, use, key));

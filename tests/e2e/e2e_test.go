@@ -18,14 +18,15 @@ import (
 )
 
 const (
-	farm      = "http://127.0.0.1:18081"
-	player    = "http://127.0.0.1:18082"
-	land      = "http://127.0.0.1:18083"
-	inventory = "http://127.0.0.1:18084"
-	wallet    = "http://127.0.0.1:18086"
-	market    = "http://127.0.0.1:18087"
-	pubsub    = "http://127.0.0.1:18085/v1/projects/townseed-local"
-	idp       = "http://127.0.0.1:18090"
+	farm       = "http://127.0.0.1:18081"
+	player     = "http://127.0.0.1:18082"
+	land       = "http://127.0.0.1:18083"
+	inventory  = "http://127.0.0.1:18084"
+	wallet     = "http://127.0.0.1:18086"
+	market     = "http://127.0.0.1:18087"
+	production = "http://127.0.0.1:18088"
+	pubsub     = "http://127.0.0.1:18085/v1/projects/townseed-local"
+	idp        = "http://127.0.0.1:18090"
 )
 
 type object = map[string]any

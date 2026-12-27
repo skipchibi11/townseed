@@ -2,7 +2,7 @@
 
 ## 全体構成
 
-Phase 2の構成。すべてのサービスと画面を実装済み。
+Phase 3の途中の構成。図のサービスはすべて実装済みで、Shopをこれから加える。
 
 ```mermaid
 flowchart TB
@@ -23,19 +23,25 @@ flowchart TB
         Market
         Wallet
     end
+    subgraph P3["Phase 3"]
+        Production
+    end
 
     Route --> P1
     Route --> P2
+    Route --> P3
 
     Player --- PlayerDB[(player)]
     Land --- LandDB[(land)]
     Farm --- FarmDB[(farm)]
     Inventory --- InventoryDB[(inventory)]
     Market --- MarketDB[(market)]
+    Production --- ProductionDB[(production)]
     Wallet --- WalletDB[(wallet)]
 
     P1 <-->|イベント| PubSub{{"Pub/Sub"}}
     P2 <-->|イベント| PubSub
+    P3 <-->|イベント| PubSub
 ```
 
 BFFは設けず、画面が複数サービスの結果をまとめる。呼び出しが増えて問題になった時点で再検討する。
@@ -64,7 +70,7 @@ flowchart LR
 
 ## 主要なシーケンス
 
-次の4つは、すべて実装済みである。
+次の5つは、すべて実装済みである。
 
 ### 種まき（Phase 1）
 
@@ -182,9 +188,39 @@ Market、Wallet、Inventory間の矢印はすべてPub/Sub経由である。商�
 
 取り下げた出品は、新しい注文を受けない。進行中の注文がすべて終わってから、Marketが引当の解除を依頼する。
 
+### 製造（Phase 3）
+
+加工場の設置は、[土地の購入](#土地の購入phase-2)と同じ流れで、Productionが代金の確保と支払いを依頼する。製造では、材料の出庫が後戻りしない境目となる。
+
+```mermaid
+sequenceDiagram
+    actor P as プレイヤー
+    participant D as Production
+    participant I as Inventory
+
+    P->>D: 製造の開始（Idempotency-Key）
+    D-->>P: 202 Accepted
+    D->>I: すべての材料の出庫を依頼
+    alt 材料が1つでも足りない
+        I-->>D: 出庫できない
+        D->>D: 製造を取り消す（材料は減っていない）
+    else 材料がそろっている
+        I-->>D: 出庫済み
+        D->>D: 完成するゲーム内時間を記録
+        loop 1秒ごと
+            D->>D: 期限を過ぎた製造を探し、入庫待ちにする
+        end
+        D->>I: 完成品の入庫を依頼
+        I-->>D: 入庫済み
+        D->>D: 製造を完了し、加工場を空ける
+    end
+```
+
+ProductionとInventory間の矢印はすべてPub/Sub経由である。
+
 ## 時間
 
-作物の状態は定期更新せず、開始時刻と現在のゲーム内時間から計算する。このため、ログアウト中やサーバー停止中も成長が進む（[ADR 0003](../adr/0003-game-time.md)）。製造の完了や自動販売のように、誰も見ていなくても他サービスへ影響する処理は、担当サービスが期限を過ぎたものをDBから定期的に探して行う（[ADR 0009](../adr/0009-production-and-shop.md)、Phase 3で実装する）。
+作物の状態は定期更新せず、開始時刻と現在のゲーム内時間から計算する。このため、ログアウト中やサーバー停止中も成長が進む（[ADR 0003](../adr/0003-game-time.md)）。製造の完了や自動販売のように、誰も見ていなくても他サービスへ影響する処理は、担当サービスが期限を過ぎたものをDBから定期的に探して行う（[ADR 0009](../adr/0009-production-and-shop.md)）。製造の完了はProductionに実装済みである。
 
 ## 技術選定
 

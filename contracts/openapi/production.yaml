@@ -1,0 +1,231 @@
+openapi: 3.1.0
+info:
+  title: Townseed Production API
+  version: 1.0.0
+  description: 加工場と製造。設置の代金はWallet、材料と完成品はInventoryが確定する。
+servers:
+  - url: http://127.0.0.1:8088
+    description: ローカル環境
+security:
+  - player: []
+paths:
+  /v1/recipes:
+    get:
+      operationId: listRecipes
+      summary: 製造できる加工品の一覧
+      responses:
+        "200":
+          description: レシピの一覧
+          content:
+            application/json:
+              schema: { type: object, required: [recipes], properties: { recipes: { type: array, items: { $ref: "#/components/schemas/Recipe" } } } }
+        # unauthenticated
+        "401": { $ref: "#/components/responses/Error" }
+  /v1/workshops:
+    get:
+      operationId: listWorkshops
+      summary: 自分の加工場と現在のゲーム内時間。区画ごとに最新の1件で、設置を取り消したものを含む
+      responses:
+        "200":
+          description: 加工場の一覧
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [gameTime, price, workshops]
+                properties:
+                  gameTime: { $ref: "#/components/schemas/GameTime" }
+                  price: { type: integer, format: int64, minimum: 1, description: 今、新しく設置するときの価格（シード） }
+                  workshops: { type: array, items: { $ref: "#/components/schemas/Workshop" } }
+        # unauthenticated
+        "401": { $ref: "#/components/responses/Error" }
+    post:
+      operationId: installWorkshop
+      summary: 自分の商工業地への加工場の設置を受け付ける。代金を確保できると使え、できなければ取り消される
+      parameters:
+        - { $ref: "#/components/parameters/IdempotencyKey" }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [parcelId]
+              properties:
+                parcelId: { type: string, format: uuid }
+      responses:
+        "202":
+          description: 受け付けた。同じキーの再送には最初の設置を返す
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Workshop" }
+        # invalid_request、idempotency_key_required
+        "400": { $ref: "#/components/responses/Error" }
+        # unauthenticated
+        "401": { $ref: "#/components/responses/Error" }
+        # not_owner
+        "403": { $ref: "#/components/responses/Error" }
+        # parcel_not_found。購入の直後は届いていないことがある
+        "404": { $ref: "#/components/responses/Error" }
+        # not_business、workshop_exists
+        "409": { $ref: "#/components/responses/Error" }
+        # idempotency_key_reused
+        "422": { $ref: "#/components/responses/Error" }
+  /v1/workshops/{id}/runs:
+    post:
+      operationId: startRun
+      summary: 製造を受け付ける。すべての材料を使えると始まり、1つでも足りなければ始まらない
+      parameters:
+        - { name: id, in: path, required: true, description: 加工場のID, schema: { type: string, format: uuid } }
+        - { $ref: "#/components/parameters/IdempotencyKey" }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [recipe, batches]
+              properties:
+                recipe: { $ref: "#/components/schemas/RecipeId" }
+                batches: { $ref: "#/components/schemas/Batches" }
+      responses:
+        "202":
+          description: 受け付けた。同じキーの再送には最初の製造を返す
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Run" }
+        # invalid_request、idempotency_key_required
+        "400": { $ref: "#/components/responses/Error" }
+        # unauthenticated
+        "401": { $ref: "#/components/responses/Error" }
+        # not_owner
+        "403": { $ref: "#/components/responses/Error" }
+        # workshop_not_found
+        "404": { $ref: "#/components/responses/Error" }
+        # workshop_not_ready、workshop_busy
+        "409": { $ref: "#/components/responses/Error" }
+        # unknown_recipe、invalid_batches、idempotency_key_reused
+        "422": { $ref: "#/components/responses/Error" }
+  /v1/runs/{id}:
+    get:
+      operationId: getRun
+      summary: 自分の製造の進行状態
+      parameters:
+        - { name: id, in: path, required: true, description: 製造のID, schema: { type: string, format: uuid } }
+      responses:
+        "200":
+          description: 製造
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Run" }
+        # unauthenticated
+        "401": { $ref: "#/components/responses/Error" }
+        # run_not_found。ほかのプレイヤーの製造を含む
+        "404": { $ref: "#/components/responses/Error" }
+  /livez:
+    get:
+      operationId: getLiveness
+      summary: プロセスが応答できるか。依存先は確認しない
+      security: []
+      responses:
+        "200": { $ref: "#/components/responses/Health" }
+  /readyz:
+    get:
+      operationId: getReadiness
+      summary: データベースに到達でき、リクエストを処理できるか
+      security: []
+      responses:
+        "200": { $ref: "#/components/responses/Health" }
+        "503": { $ref: "#/components/responses/Health" }
+components:
+  parameters:
+    IdempotencyKey: { name: Idempotency-Key, in: header, required: true, schema: { type: string, format: uuid } }
+  securitySchemes:
+    player:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: 外部IdPが発行したトークン。subをプレイヤーIDとして扱う
+  responses:
+    Health:
+      description: 稼働状態
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [status]
+            properties:
+              status: { type: string, enum: [ok, unavailable] }
+    Error:
+      description: エラー
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+  schemas:
+    Error:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: object
+          required: [code, message]
+          properties:
+            code: { type: string, description: プログラムで判別するための値 }
+            message: { type: string, description: 画面に表示できる説明 }
+    GameTime:
+      type: object
+      required: [seconds, rate]
+      properties:
+        seconds: { type: integer, format: int64, description: ゲーム内の起点から経過したゲーム内の秒数 }
+        rate: { type: integer, format: int64, description: 現実の1秒で進むゲーム内の秒数 }
+    RecipeId: { type: string, enum: [flour, bread, tomato_sauce, vegetable_soup, strawberry_jam], description: 完成する品目のID }
+    Batches: { type: integer, format: int64, minimum: 1, maximum: 10, description: まとめて作る回数 }
+    Recipe:
+      type: object
+      required: [id, ingredients, output, days]
+      description: 1回分の材料、完成数、製造日数
+      properties:
+        id: { $ref: "#/components/schemas/RecipeId" }
+        ingredients:
+          type: array
+          items:
+            type: object
+            required: [item, quantity]
+            properties:
+              item: { type: string, description: 品目 }
+              quantity: { type: integer, format: int64, minimum: 1 }
+        output: { type: integer, format: int64, minimum: 1 }
+        days: { type: integer, format: int64, minimum: 1, description: ゲーム内の日数 }
+    Workshop:
+      type: object
+      required: [id, parcelId, price, status, cancelReason, run]
+      properties:
+        id: { type: string, format: uuid }
+        parcelId: { type: string, format: uuid }
+        price: { type: integer, format: int64, minimum: 1, description: 受け付けた時点の設置の価格 }
+        status:
+          type: string
+          enum: [pending, paying, ready, cancelled]
+          description: 代金の確保待ち、支払い待ち（すでに使える）、設置済み、取り消し
+        cancelReason: { type: [string, "null"], enum: [insufficient_funds, account_not_found, null], description: 取り消した理由。取り消しでなければnull }
+        run:
+          description: 最新の製造。終わったものを含む。なければnull
+          oneOf: [{ $ref: "#/components/schemas/Run" }, { type: "null" }]
+    Run:
+      type: object
+      required: [id, workshopId, recipe, batches, output, status, rejectReason, startedAt, completesAt]
+      properties:
+        id: { type: string, format: uuid }
+        workshopId: { type: string, format: uuid }
+        recipe: { $ref: "#/components/schemas/RecipeId" }
+        batches: { $ref: "#/components/schemas/Batches" }
+        output: { type: integer, format: int64, minimum: 1, description: すべての回を合わせた完成数 }
+        status:
+          type: string
+          enum: [awaiting_materials, in_progress, storing, completed, rejected]
+          description: 材料の確保待ち、製造中、在庫への入庫待ち、完了、材料がなく取り消し。最初の3つの間は、次の製造を始められない
+        rejectReason: { type: [string, "null"], enum: [insufficient_stock, unknown_item, null], description: 取り消した理由。取り消しでなければnull }
+        startedAt: { type: [integer, "null"], format: int64, description: 始めたゲーム内時間（秒）。始まるまでnull }
+        completesAt: { type: [integer, "null"], format: int64, description: 完成するゲーム内時間（秒）。始まるまでnull }

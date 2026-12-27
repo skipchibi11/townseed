@@ -38,6 +38,7 @@ test("畑の見た目は成長に応じて変わる", () => {
 test("品目を日本語で表す", () => {
   expect(itemName("wheat")).toBe("小麦");
   expect(itemName("wheat_seed")).toBe("小麦の種");
+  expect(itemName("bread")).toBe("パン");
 });
 
 test("金額と数量は、1以上の整数だけを受け付ける", () => {

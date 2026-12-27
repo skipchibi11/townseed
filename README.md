@@ -4,7 +4,7 @@
 
 ユーザー同士の経済活動によって街が発展する、オンライン経済シミュレーションゲームです。マイクロサービス、DDD、イベント駆動アーキテクチャを実践的に学ぶことも目的としています。
 
-現在は **Phase 2（取引）** まで実装しています。登録すると区画と種が配られ、畑で作物を育てて収穫できます。通貨で土地を買い、市場でほかのプレイヤーと種や収穫物を売買できます。
+現在は **Phase 2（取引）** までと、Phase 3（製造・店舗）の加工場を実装しています。登録すると区画と種が配られ、畑で作物を育てて収穫できます。通貨で土地を買い、市場でほかのプレイヤーと種や収穫物を売買できます。商工業地に加工場を置くと、作物から加工品を作れます。
 
 ## 必要なもの
 
@@ -18,7 +18,7 @@
 ```sh
 nvm use         # .nvmrc のNode.jsに切り替える
 make init       # .env の作成とWebの依存パッケージの導入（初回のみ）
-make up         # 6つのサービス、PostgreSQL、Pub/Sub Emulator、開発用IdP
+make up         # 7つのサービス、PostgreSQL、Pub/Sub Emulator、開発用IdP
 make web        # Webの開発サーバー
 ```
 
@@ -35,6 +35,7 @@ make web        # Webの開発サーバー
 | Inventory | http://127.0.0.1:8084/readyz | `INVENTORY_PORT` |
 | Wallet | http://127.0.0.1:8086/readyz | `WALLET_PORT` |
 | Market | http://127.0.0.1:8087/readyz | `MARKET_PORT` |
+| Production | http://127.0.0.1:8088/readyz | `PRODUCTION_PORT` |
 | 開発用IdP | http://127.0.0.1:8090/jwks | `DEVIDP_PORT` |
 | PostgreSQL | 127.0.0.1:5432 | `POSTGRES_PORT` |
 | Pub/Sub Emulator | http://127.0.0.1:8085 | `PUBSUB_PORT` |
@@ -55,7 +56,7 @@ make test-e2e              # 専用の環境を起動し、登録から売買ま
 
 ```text
 apps/web/            React + TypeScript + Vite
-services/            Goサービス（player、land、inventory、farm、wallet、market）
+services/            Goサービス（player、land、inventory、farm、wallet、market、production）
 tools/devidp/        開発用IdP（ローカル専用）
 tests/e2e/           全サービスを通したテスト
 contracts/           OpenAPIとイベントの契約
@@ -63,7 +64,7 @@ infrastructure/      ローカル環境の初期化スクリプト
 docs/                設計ドキュメント
 ```
 
-製造などのサービスとTerraformのディレクトリは、実装するフェーズで追加します。
+店舗などのサービスとTerraformのディレクトリは、実装するフェーズで追加します。
 
 ## ドキュメント
 

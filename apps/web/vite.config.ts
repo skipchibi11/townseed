@@ -2,7 +2,7 @@ import react from "@vitejs/plugin-react";
 import { loadEnv } from "vite";
 import { defineConfig } from "vitest/config";
 
-const services = { farm: "8081", player: "8082", land: "8083", inventory: "8084", wallet: "8086", market: "8087", devidp: "8090" };
+const services = { farm: "8081", player: "8082", land: "8083", inventory: "8084", wallet: "8086", market: "8087", production: "8088", devidp: "8090" };
 
 export default defineConfig(({ mode }) => {
   // ポートはリポジトリ直下の .env で変更できる

@@ -26,6 +26,15 @@ beforeEach(() => {
     "GET /api/market/v1/listings/mine": () => ({ body: { listings: [] } }),
     "GET /api/market/v1/orders": () => ({ body: { orders: [] } }),
     "GET /api/market/v1/market-prices": () => ({ body: { marketPrices: [] } }),
+    "GET /api/production/v1/workshops": () => ({ body: { gameTime: { seconds: 0, rate: 24 }, price: 200, workshops: [] } }),
+    "GET /api/production/v1/recipes": () => ({
+      body: {
+        recipes: [
+          { id: "flour", ingredients: [{ item: "wheat", quantity: 6 }], output: 3, days: 1 },
+          { id: "vegetable_soup", ingredients: [{ item: "potato", quantity: 3 }, { item: "carrot", quantity: 3 }], output: 2, days: 1 },
+        ],
+      },
+    }),
     "GET /api/farm/v1/crops": () => ({
       body: { crops: [{ id: "wheat", growthDays: 5, produce: 9, seeds: 1 }, { id: "tomato", growthDays: 4, produce: 7, seeds: 1 }] },
     }),
@@ -153,7 +162,7 @@ test("選んだ区画の畑を操作する", async () => {
 
 test.each([
   ["農地", "farmland", "畑を作る"],
-  ["商工業地", "business", "商工業地です。加工場と店舗は、まだ設置できません"],
+  ["商工業地", "business", "加工場を置くと、作物から加工品を作れます。店舗は、まだ設置できません"],
 ])("区画を%sとして購入し、結果を表示する", async (name, use, shown) => {
   let bought = false;
   routes["GET /api/land/v1/parcels"] = () => ({
@@ -179,6 +188,75 @@ test.each([
   expect(await screen.findByText("区画を購入しました")).toBeTruthy();
   expect(await screen.findByText(shown)).toBeTruthy();
   expect(requests.find((r) => r.route === "POST /api/land/v1/parcels/east/purchases")?.body).toBe(JSON.stringify({ use }));
+});
+
+const workshop = { id: "w", parcelId: "shop", price: 200, status: "ready", cancelReason: null, run: null };
+
+/** 商工業地を選んだ状態にし、サーバーが返す加工場を入れ替える関数を返す。 */
+async function openWorkshop(first: object | null) {
+  let current = first;
+  routes["GET /api/land/v1/parcels"] = () => ({ body: { parcels: [{ ...land, id: "shop", ownership: "mine", use: "business" }] } });
+  routes["GET /api/production/v1/workshops"] = () => ({
+    body: { gameTime: { seconds: 0, rate: 24 }, price: 200, workshops: current ? [current] : [] },
+  });
+  await openTown();
+  return (next: object) => {
+    current = next;
+  };
+}
+
+test("加工場を設置する", async () => {
+  const change = await openWorkshop(null);
+  routes["POST /api/production/v1/workshops"] = (init) => {
+    expect(JSON.parse(String(init.body))).toEqual({ parcelId: "shop" });
+    change({ ...workshop, status: "paying" });
+    return { status: 202, body: { ...workshop, status: "pending" } };
+  };
+
+  fireEvent.click(button("200シードで加工場を設置する"));
+
+  expect(await screen.findByLabelText("作る物")).toBeTruthy(); // 支払いの完了を待たずに使える
+  expect(screen.queryByRole("button", { name: "畑を作る" })).toBeNull();
+});
+
+test("材料がそろう回数だけ製造でき、進み具合を表示する", async () => {
+  routes["GET /api/inventory/v1/stocks"] = () => ({ body: { stocks: [{ item: "wheat", onHand: 20, reserved: 8, available: 12 }] } });
+  const change = await openWorkshop(workshop);
+  const run = { id: "r", workshopId: "w", recipe: "flour", batches: 2, output: 6, status: "in_progress", rejectReason: null, startedAt: 0, completesAt: 2 * 86400 };
+  routes["POST /api/production/v1/workshops/w/runs"] = (init) => {
+    expect(JSON.parse(String(init.body))).toEqual({ recipe: "flour", batches: 2 });
+    change({ ...workshop, run });
+    return { status: 202, body: { ...run, status: "awaiting_materials", startedAt: null, completesAt: null } };
+  };
+  const batches = screen.getByLabelText(/まとめて作る回数/);
+
+  fireEvent.change(batches, { target: { value: "3" } });
+  expect(button("材料が足りません").disabled).toBe(true);
+  fireEvent.change(batches, { target: { value: "11" } });
+  expect(button("製造を始める").disabled).toBe(true);
+  fireEvent.change(batches, { target: { value: "2" } });
+  fireEvent.click(button("製造を始める"));
+
+  expect(await screen.findByText("小麦粉6個: あと約2時間")).toBeTruthy();
+  expect(screen.queryByLabelText("作る物")).toBeNull();
+});
+
+test.each([
+  ["completed", "小麦粉3個が完成し、在庫に入りました"],
+  ["rejected", "材料が足りず、小麦粉の製造を始められませんでした"],
+])("終わった製造（%s）の結果を示し、次を始められる", async (status, shown) => {
+  await openWorkshop({ ...workshop, run: { id: "r", recipe: "flour", batches: 1, output: 3, status, startedAt: 0, completesAt: 86400 } });
+
+  expect(screen.getByText(shown)).toBeTruthy();
+  expect(screen.getByLabelText("作る物")).toBeTruthy();
+});
+
+test("Productionに接続できなくても、ほかは操作できる", async () => {
+  routes["GET /api/production/v1/recipes"] = () => ({ status: 503, body: null });
+  await openWorkshop(workshop);
+
+  expect(screen.getByText("加工場の情報を取得できません")).toBeTruthy();
+  expect(button("市場")).toBeTruthy();
 });
 
 test("残高が足りない区画は購入できない", async () => {
