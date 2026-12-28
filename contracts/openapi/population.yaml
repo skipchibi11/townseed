@@ -1,0 +1,94 @@
+openapi: 3.1.0
+info:
+  title: Townseed Population API
+  version: 1.0.0
+  description: 街全体の人口、満足度、需要。全員に同じ内容を返す。
+servers:
+  - url: http://127.0.0.1:8092
+    description: ローカル環境
+security:
+  - player: []
+paths:
+  /v1/population:
+    get:
+      operationId: getPopulation
+      summary: 今日の人口と需要、前の日の満足度
+      responses:
+        "200":
+          description: 街の人口
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Population" }
+        # unauthenticated
+        "401": { $ref: "#/components/responses/Error" }
+        # not_started: 初めて起動した直後
+        "503": { $ref: "#/components/responses/Error" }
+  /livez:
+    get:
+      operationId: getLiveness
+      summary: プロセスが応答できるか。依存先は確認しない
+      security: []
+      responses:
+        "200": { $ref: "#/components/responses/Health" }
+  /readyz:
+    get:
+      operationId: getReadiness
+      summary: データベースに到達でき、リクエストを処理できるか
+      security: []
+      responses:
+        "200": { $ref: "#/components/responses/Health" }
+        "503": { $ref: "#/components/responses/Health" }
+components:
+  securitySchemes:
+    player:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: 外部IdPが発行したトークン。subをプレイヤーIDとして扱う
+  responses:
+    Health:
+      description: 稼働状態
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [status]
+            properties:
+              status: { type: string, enum: [ok, unavailable] }
+    Error:
+      description: エラー
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+  schemas:
+    Error:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: object
+          required: [code, message]
+          properties:
+            code: { type: string, description: プログラムで判別するための値 }
+            message: { type: string, description: 画面に表示できる説明 }
+    Population:
+      type: object
+      required: [population, limit, satisfaction, demands]
+      properties:
+        population: { type: integer, format: int64, minimum: 20, description: 今日の人口 }
+        limit: { type: integer, format: int64, minimum: 20, description: 人口の上限。所有者のいる区画が増えると上がる }
+        satisfaction:
+          description: 前の日に住民が欲しがった数のうち、買えた割合（百分率、端数は切り捨て）。買い物の記録がなければnull
+          type: [integer, "null"]
+          format: int64
+          minimum: 0
+          maximum: 100
+        demands:
+          type: array
+          description: 住民が今日1日に欲しがる数
+          items:
+            type: object
+            required: [item, quantity]
+            properties:
+              item: { type: string, description: 品目のID, examples: [bread] }
+              quantity: { type: integer, format: int64, minimum: 0 }

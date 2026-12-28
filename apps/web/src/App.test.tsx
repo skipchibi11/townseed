@@ -43,6 +43,9 @@ beforeEach(() => {
     "GET /api/shop/v1/shops": () => ({ body: { gameTime: { seconds: 0, rate: 24 }, price: 200, shelves: 3, dailyDemand: 5, shops: [] } }),
     "GET /api/shop/v1/goods": () => ({ body: { goods: [{ item: "flour", basePrice: 22 }, { item: "bread", basePrice: 40 }] } }),
     "GET /api/town/v1/scenery": () => ({ body: { fields: [], workshops: [], shops: [] } }),
+    "GET /api/population/v1/population": () => ({
+      body: { population: 20, limit: 25, satisfaction: null, demands: [{ item: "bread", quantity: 4 }] },
+    }),
     "GET /api/farm/v1/crops": () => ({
       body: { crops: [{ id: "wheat", growthDays: 5, produce: 9, seeds: 1 }, { id: "tomato", growthDays: 4, produce: 7, seeds: 1 }] },
     }),
@@ -526,4 +529,26 @@ test("Townに接続できなくても、農園は操作でき、ほかの区画�
   expect(button("小麦を植える").disabled).toBe(false);
   fireEvent.click(button("地図 next business 他"));
   expect(screen.getByText("今の様子を取得できません")).toBeTruthy();
+});
+
+test("人口、満足度、住民が欲しい物を示す", async () => {
+  await openTown("街");
+  expect(screen.getByText("人口 20人")).toBeTruthy();
+  expect(screen.getByText("20人（上限25人）")).toBeTruthy();
+  expect(screen.getByText("まだ買い物の記録がありません")).toBeTruthy();
+  expect(screen.getByText("パン").parentElement!.textContent).toBe("パン4個");
+
+  cleanup();
+  routes["GET /api/population/v1/population"] = () => ({ body: { population: 1050, limit: 1200, satisfaction: 72, demands: [] } });
+  await openTown("街");
+  expect(screen.getByText("1,050人（上限1,200人）")).toBeTruthy();
+  expect(screen.getByText("72%")).toBeTruthy();
+});
+
+test("Populationに接続できなくても、農園は操作できる", async () => {
+  routes["GET /api/population/v1/population"] = () => ({ status: 503, body: null });
+  await openTown();
+  expect(button("小麦を植える").disabled).toBe(false);
+  fireEvent.click(button("街"));
+  expect(screen.getByText("人口の情報を取得できません")).toBeTruthy();
 });

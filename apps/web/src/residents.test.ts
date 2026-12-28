@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { type MapShop, newBuyers, Residents } from "./residents";
+import { type MapShop, newBuyers, Residents, walkerCount } from "./residents";
 import { roadTiles, toView } from "./streets";
 
 /** 毎回同じ並びになる乱数。 */
@@ -73,4 +73,17 @@ test("買い物客が向かう途中で店舗がなくなっても、歩き続�
   residents.setShops([]);
   for (let i = 0; i < 1200; i++) residents.step(0.1);
   expect(residents.all.every((r) => !r.inside && r.errand === null)).toBe(true);
+});
+
+test("人口に合わせて、歩く住民を40人まで増減する", () => {
+  expect([undefined, 20, 33, 500].map(walkerCount)).toEqual([20, 20, 33, 40]);
+  const residents = new Residents(20, seeded(5));
+  const first = [...residents.all];
+  residents.setCount(33);
+  expect(residents.all.slice(0, 20)).toEqual(first); // 歩いている人はそのまま
+  expect(residents.all.map((r) => r.id)).toEqual(Array.from({ length: 33 }, (_, i) => i));
+  for (const r of residents.all) expect(roads.has(cell(r))).toBe(true);
+  residents.setCount(21);
+  residents.step(0.1);
+  expect(residents.all).toHaveLength(21);
 });

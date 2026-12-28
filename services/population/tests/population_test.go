@@ -1,0 +1,194 @@
+//go:build integration
+
+package tests
+
+import (
+	"encoding/json"
+	"fmt"
+	"log/slog"
+	"net/http"
+	"sync"
+	"testing"
+	"time"
+	"uuid"
+
+	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/townseed/townseed/services/population/internal/application"
+	"github.com/townseed/townseed/services/population/internal/domain"
+	"github.com/townseed/townseed/services/population/internal/infrastructure/persistence"
+	httpapi "github.com/townseed/townseed/services/population/internal/presentation/http"
+)
+
+type population struct {
+	*testing.T
+	pool    *pgxpool.Pool
+	service *application.Service
+	handler http.Handler
+	now     time.Time
+}
+
+// newPopulation の時計は10日目の途中から始まり、現実の1時間がゲーム内の1日になる。
+func newPopulation(t *testing.T) *population {
+	epoch := time.Date(2026, 12, 28, 0, 0, 0, 0, time.UTC)
+	p := &population{T: t, pool: openDatabase(t, "days, owned_parcels, outbox, processed_events"), now: epoch.Add(10*time.Hour + 30*time.Minute)}
+	p.service = application.NewService(persistence.NewStore(p.pool), func() time.Time { return p.now }, domain.Calendar{Epoch: epoch, Rate: 24})
+	p.handler = httpapi.NewHandler(p.service, p.pool, authenticate, slog.New(slog.DiscardHandler))
+	return p
+}
+
+// send は、同じイベントを同時に2回、別のイベントとしてもう1回届ける。
+func (p *population) send(eventType, format string, args ...any) {
+	p.Helper()
+	event := application.InboundEvent{ID: uuid.New().String(), Type: eventType, Data: fmt.Appendf(nil, format, args...)}
+	var wg sync.WaitGroup
+	for range 2 {
+		wg.Go(func() {
+			if err := p.service.HandleEvent(p.Context(), event); err != nil {
+				p.Error(err)
+			}
+		})
+	}
+	wg.Wait()
+	event.ID = uuid.New().String()
+	if err := p.service.HandleEvent(p.Context(), event); err != nil {
+		p.Fatal(err)
+	}
+}
+
+func (p *population) advance(want int) {
+	p.Helper()
+	if n, err := p.service.AdvanceDays(p.Context()); err != nil || n != want {
+		p.Fatalf("advanced %d days, %v; want %d", n, err, want)
+	}
+}
+
+func (p *population) shop(wanted, bought int) {
+	p.Helper()
+	if _, err := p.pool.Exec(p.Context(), "UPDATE days SET wanted = $1, bought = $2 WHERE date = (SELECT max(date) FROM days)", wanted, bought); err != nil {
+		p.Fatal(err)
+	}
+}
+
+func (p *population) expect(want string) {
+	p.Helper()
+	code, body := call(p.T, p.handler, "alice", "GET", "/v1/population", "")
+	delete(body, "demands")
+	if got, _ := json.Marshal(body); code != 200 || string(got) != want {
+		p.Fatalf("got %d %s, want %s", code, got, want)
+	}
+}
+
+func TestPopulation(t *testing.T) {
+	p := newPopulation(t)
+	if code, _ := call(t, p.handler, "alice", "GET", "/v1/population", ""); code != 503 {
+		t.Fatalf("before the first day: %d", code)
+	}
+	p.advance(1) // 過去の日は作らず、今日から始める
+	p.advance(0)
+	p.expect(`{"limit":20,"population":20,"satisfaction":null}`)
+	_, body := call(t, p.handler, "alice", "GET", "/v1/population", "")
+	if got, _ := json.Marshal(body["demands"]); string(got) != `[{"item":"flour","quantity":4},{"item":"bread","quantity":4},{"item":"tomato_sauce","quantity":4},{"item":"vegetable_soup","quantity":4},{"item":"strawberry_jam","quantity":4}]` {
+		t.Fatalf("demands = %s", got)
+	}
+
+	// 上限は、所有者のいる区画の数で決まる。同じ区画の通知が重なっても1つと数える
+	parcel := uuid.New().String()
+	p.send("land.parcel_owner_changed.v1", `{"parcelId":%q,"ownerId":"alice","use":"farmland","version":1}`, parcel)
+	p.send("land.parcel_owner_changed.v1", `{"parcelId":%q,"ownerId":"bob","use":"farmland","version":2}`, parcel)
+	p.expect(`{"limit":25,"population":20,"satisfaction":null}`)
+
+	p.shop(20, 12)
+	p.now = p.now.Add(29 * time.Minute)
+	p.advance(0)
+	p.now = p.now.Add(time.Minute)
+	p.advance(1)
+	p.expect(`{"limit":25,"population":21,"satisfaction":60}`)
+	p.shop(21, 6)
+	p.now = p.now.Add(time.Hour)
+	p.advance(1)
+	p.expect(`{"limit":25,"population":20,"satisfaction":28}`)
+	// 買い物の記録がない日は、増減しない
+	p.now = p.now.Add(time.Hour)
+	p.advance(1)
+	p.expect(`{"limit":25,"population":20,"satisfaction":null}`)
+}
+
+// 停止中に過ぎた日は、複数の処理が同時に動いても1回ずつ始まり、発行も1日に1回だけ依頼する。
+func TestAdvanceAfterDowntime(t *testing.T) {
+	p := newPopulation(t)
+	p.advance(1)
+	p.now = p.now.Add(50 * time.Hour)
+	var wg sync.WaitGroup
+	var mu sync.Mutex
+	total := 0
+	for range 5 {
+		wg.Go(func() {
+			n, err := p.service.AdvanceDays(t.Context())
+			if err != nil {
+				t.Error(err)
+			}
+			mu.Lock()
+			defer mu.Unlock()
+			total += n
+		})
+	}
+	wg.Wait()
+	if total != 50 {
+		t.Fatalf("advanced %d days, want 50", total)
+	}
+	if n := count(t, p.pool, "SELECT count(*) FROM days WHERE date BETWEEN 10 AND 60"); n != 51 {
+		t.Fatalf("days = %d, want 51", n)
+	}
+	if n := count(t, p.pool, `SELECT count(DISTINCT d.date) FROM days d JOIN outbox o ON o.aggregate_id = d.allowance_id::text
+		WHERE o.envelope->>'eventType' = 'wallet.allowance_requested.v1'
+		AND o.envelope->'data' = jsonb_build_object('allowanceId', d.allowance_id, 'amount', 600, 'limit', 4200)`); n != 51 {
+		t.Fatalf("days with a request = %d, want 51", n)
+	}
+	if n := count(t, p.pool, "SELECT count(*) FROM outbox"); n != 51 {
+		t.Fatalf("requests = %d, want 51", n)
+	}
+}
+
+func TestResendStalled(t *testing.T) {
+	p := newPopulation(t)
+	resend := func(want int) {
+		t.Helper()
+		if n, err := p.service.ResendStalled(t.Context()); err != nil || n != want {
+			t.Fatalf("resent %d, %v; want %d", n, err, want)
+		}
+	}
+	p.advance(1)
+	resend(0)
+	p.now = p.now.Add(application.StalledAfter)
+	resend(1)
+	resend(0)
+	if n := count(t, p.pool, "SELECT count(DISTINCT envelope->'data') FROM outbox"); n != 1 {
+		t.Fatalf("resent with %d different contents", n)
+	}
+	var id string
+	if err := p.pool.QueryRow(t.Context(), "SELECT allowance_id::text FROM days").Scan(&id); err != nil {
+		t.Fatal(err)
+	}
+	p.send("wallet.allowance_completed.v1", `{"allowanceId":%q,"issued":600}`, uuid.New().String()) // 知らないID
+	p.send("wallet.allowance_completed.v1", `{"allowanceId":%q,"issued":0}`, id)
+	p.now = p.now.Add(application.StalledAfter)
+	resend(0)
+	if n := count(t, p.pool, "SELECT count(*) FROM days WHERE issued = 0"); n != 1 {
+		t.Fatal("result is not saved")
+	}
+}
+
+func TestDatabaseConstraints(t *testing.T) {
+	p := newPopulation(t)
+	p.advance(1)
+	for name, statement := range map[string]string{
+		"下限を下回る人口":    "UPDATE days SET population = 19",
+		"欲しい数を超える買い物": "UPDATE days SET bought = 1",
+		"同じ日の2つ目の記録":  "INSERT INTO days SELECT date, population, wanted, bought, gen_random_uuid(), issued, requested_at FROM days",
+	} {
+		if _, err := p.pool.Exec(t.Context(), statement); err == nil {
+			t.Errorf("%s is allowed", name)
+		}
+	}
+}

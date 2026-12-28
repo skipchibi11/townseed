@@ -15,14 +15,12 @@ const INITIAL_ZOOM = ZOOMS.indexOf(3);
 const DRAG_THRESHOLD = 8;
 const WHEEL_STEP = 80;
 const GROUND = -1000; // 地面は、すべての物と人より先に描く
-// 人口はまだ決まらないため、最初の人口と同じ人数にする（docs/requirements.md のPhase 4の仕様）
-const RESIDENTS = 20;
 const MAX_STEP_MS = 100; // 画面を離れていた間の分を、まとめて動かさない
 const unowned = new Set<TileLook>(["grass", "sale", "water"]); // 所有者のいないマス
 
 export class TownScene extends Phaser.Scene {
   private sprites = new Map<string, Phaser.GameObjects.Image>();
-  private readonly residents = new Residents(RESIDENTS);
+  private readonly residents = new Residents(0);
   private walkers: Phaser.GameObjects.Image[] = [];
   private walked = 0;
   private still = false;
@@ -55,8 +53,6 @@ export class TownScene extends Phaser.Scene {
     }
 
     this.drawRoads();
-    this.walkers = this.residents.all.map((r) => this.add.image(0, 0, this.residentTexture(r, 0)).setOrigin(0.5, (RESIDENT_H - 1) / RESIDENT_H));
-    this.drawResidents();
 
     this.input.on("pointerdown", () => {
       this.pressed = true;
@@ -86,8 +82,10 @@ export class TownScene extends Phaser.Scene {
     this.drawResidents();
   }
 
-  show(tiles: Tile[], selected: string | null, shops: MapShop[]) {
+  show(tiles: Tile[], selected: string | null, shops: MapShop[], walkers: number) {
     this.residents.setShops(shops);
+    this.residents.setCount(walkers);
+    this.drawResidents();
     this.marker.setVisible(false);
     const owned = new Set(tiles.filter(({ look }) => !unowned.has(look)).map(({ x, y }) => `${x},${y}`));
     for (const tile of tiles) {
@@ -136,7 +134,10 @@ export class TownScene extends Phaser.Scene {
   }
 
   private drawResidents() {
-    this.residents.all.forEach((r, i) => {
+    const { all } = this.residents;
+    for (const gone of this.walkers.splice(all.length)) gone.destroy();
+    all.forEach((r, i) => {
+      this.walkers[i] ??= this.add.image(0, 0, this.residentTexture(r, 0)).setOrigin(0.5, (RESIDENT_H - 1) / RESIDENT_H);
       const { x, y } = place(r.position);
       const frame = this.still ? 0 : 1 + (Math.floor(this.walked / 180 + i) % 2);
       // 同じマスの物より手前で、手前のマスの物より奥。同じマスでは、手前の人を後に描く

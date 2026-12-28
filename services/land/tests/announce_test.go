@@ -29,7 +29,7 @@ func TestAnnounceOwners(t *testing.T) {
 	}
 	read(&before)
 
-	for _, name := range []string{"00006_announce_owners.sql", "00007_announce_owners_to_shop.sql"} {
+	for _, name := range []string{"00006_announce_owners.sql", "00007_announce_owners_to_shop.sql", "00008_announce_owners_to_population.sql"} {
 		migration, err := migrations.Files.ReadFile(name)
 		if err != nil {
 			t.Fatal(err)

@@ -24,10 +24,10 @@ func compose(args ...string) (string, error) {
 	return strings.TrimSpace(string(output)), nil
 }
 
-// TestMain は、すべてのテストが動かした後の口座と台帳、製造と販売の記録、街の様子を照合する。
+// TestMain は、すべてのテストが動かした後の口座と台帳、製造と販売の記録、街の様子、人口の記録を照合する。
 func TestMain(m *testing.M) {
 	code := m.Run()
-	for name, check := range map[string]func() error{"ledger": checkLedger, "facilities": checkFacilities, "scenery": checkScenery} {
+	for name, check := range map[string]func() error{"ledger": checkLedger, "facilities": checkFacilities, "scenery": checkScenery, "population": checkPopulation} {
 		if err := check(); err != nil {
 			fmt.Printf("FAIL: %s: %v\n", name, err)
 			code = 1
@@ -137,6 +137,52 @@ func checkScenery() error {
 		if got == "" || got != want {
 			return fmt.Errorf("%s:\n%s\n--- want ---\n%s", what, got, want)
 		}
+	}
+	return nil
+}
+
+// checkPopulation は、日ごとの記録に抜けがなく、発行がWalletの記録と台帳に1件ずつ対応することを確かめる。
+func checkPopulation() error {
+	gaps, err := psql("population", "SELECT max(date) - min(date) + 1 - count(*) FROM days")
+	if err != nil {
+		return err
+	}
+	if gaps != "0" {
+		return fmt.Errorf("抜けている日の数 = %s", gaps)
+	}
+	// 直近の日は、まだ結果を待っていることがある
+	last, err := psql("population", "SELECT max(date) - 5 FROM days")
+	if err != nil {
+		return err
+	}
+	waiting, err := psql("population", "SELECT count(*) FROM days WHERE issued IS NULL AND date <= "+last)
+	if err != nil {
+		return err
+	}
+	if waiting != "0" {
+		return fmt.Errorf("結果が届いていない発行の数 = %s", waiting)
+	}
+	want, err := psql("population", "SELECT allowance_id, population * 30, issued FROM days WHERE date <= "+last+" ORDER BY 1")
+	if err != nil {
+		return err
+	}
+	// IDは時刻の順に大きくなるため、最後のIDまでを比べる
+	rows := strings.Split(want, "\n")
+	id, _, _ := strings.Cut(rows[len(rows)-1], "|")
+	got, err := psql("wallet", "SELECT id, amount, issued FROM allowances WHERE id <= '"+id+"' ORDER BY 1")
+	if err != nil {
+		return err
+	}
+	if got != want {
+		return fmt.Errorf("発行:\n%s\n--- want ---\n%s", got, want)
+	}
+	mismatched, err := psql("wallet", `SELECT count(*) FROM allowances a WHERE issued <>
+		(SELECT coalesce(sum(amount), 0) FROM ledger_entries WHERE allowance_id = a.id)`)
+	if err != nil {
+		return err
+	}
+	if mismatched != "0" {
+		return fmt.Errorf("台帳と一致しない発行の数 = %s", mismatched)
 	}
 	return nil
 }

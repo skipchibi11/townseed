@@ -24,6 +24,8 @@ flowchart LR
     Farm -->|"畑の様子"| Town
     Production -->|"加工場の様子"| Town
     Shop -->|"店舗の様子"| Town
+    Land -->|land.parcel_owner_changed| Population
+    Population <-->|"住民への発行"| Wallet
 ```
 
 ## 将来像
@@ -87,6 +89,8 @@ flowchart LR
 | Production → Inventory、Wallet | 顧客・供給者 | Productionは設置を汎用的な確保と支払いに、製造を汎用的な出庫と入庫に変換する |
 | Shop → Inventory、Wallet | 顧客・供給者 | Shopは陳列を汎用的な引当に、街の客への販売を引当からの出庫と運営からの支払いに変換する（[ADR 0012](../adr/0012-shop-sales.md)） |
 | Market → Inventory、Wallet | 顧客・供給者 | Marketが必要とする操作を、InventoryとWalletが汎用的な引当・確保として提供する |
+| Land → Population | 公表された言語 | Populationは、所有者のいる区画の数だけを人口の上限に読み替え、所有者は保存しない |
+| Population → Wallet | 顧客・供給者 | Populationは人口から1日の金額と残高の上限を計算し、Walletの汎用的な発行に変換する（[ADR 0015](../adr/0015-residents-account.md)） |
 | Farm、Production、Shop → Town | 公表された言語 | 外から見える様子だけを知らせる。Townは、作物やレシピの規則を持たない（[ADR 0014](../adr/0014-town-scenery.md)） |
 | 各コンテキスト → Economy、News | 公表された言語 | 受信専用とし、元のコンテキストに影響を与えない |
 

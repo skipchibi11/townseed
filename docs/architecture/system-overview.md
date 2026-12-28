@@ -29,6 +29,7 @@ flowchart TB
     end
     subgraph P4["Phase 4"]
         Town
+        Population
     end
 
     Route --> P1
@@ -44,12 +45,13 @@ flowchart TB
     Production --- ProductionDB[(production)]
     Shop --- ShopDB[(shop)]
     Town --- TownDB[(town)]
+    Population --- PopulationDB[(population)]
     Wallet --- WalletDB[(wallet)]
 
     P1 <-->|イベント| PubSub{{"Pub/Sub"}}
     P2 <-->|イベント| PubSub
     P3 <-->|イベント| PubSub
-    PubSub -->|イベント| P4
+    P4 <-->|イベント| PubSub
 ```
 
 BFFは設けず、画面が複数サービスの結果をまとめる。呼び出しが増えて問題になった時点で再検討する。
@@ -256,7 +258,7 @@ Shop、Inventory、Wallet間の矢印はすべてPub/Sub経由である。商品
 
 ## 時間
 
-作物の状態は定期更新せず、開始時刻と現在のゲーム内時間から計算する。このため、ログアウト中やサーバー停止中も成長が進む（[ADR 0003](../adr/0003-game-time.md)）。製造の完了や自動販売のように、誰も見ていなくても他サービスへ影響する処理は、担当サービスが期限を過ぎたものをDBから定期的に探して行う（[ADR 0009](../adr/0009-production-and-shop.md)）。製造の完了はProductionが、店舗の販売はShopが行う。
+作物の状態は定期更新せず、開始時刻と現在のゲーム内時間から計算する。このため、ログアウト中やサーバー停止中も成長が進む（[ADR 0003](../adr/0003-game-time.md)）。製造の完了や自動販売のように、誰も見ていなくても他サービスへ影響する処理は、担当サービスが期限を過ぎたものをDBから定期的に探して行う（[ADR 0009](../adr/0009-production-and-shop.md)）。製造の完了はProductionが、店舗の販売はShopが、人口の1日ごとの更新はPopulationが行う。
 
 ## 技術選定
 

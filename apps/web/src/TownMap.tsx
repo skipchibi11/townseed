@@ -7,14 +7,15 @@ import type { TownScene } from "./TownScene";
 /** mineは、自分の区画か。 */
 export type Tile = { id: string; x: number; y: number; look: TileLook; mine?: boolean; crop?: CropId; facilities?: Facilities };
 
-type Props = { tiles: Tile[]; shops: MapShop[]; selected: string | null; onSelect: (id: string) => void };
+/** walkersは、道を歩く住民の数。 */
+type Props = { tiles: Tile[]; shops: MapShop[]; walkers: number; selected: string | null; onSelect: (id: string) => void };
 
 /** ReactとPhaserの橋渡し。表示内容はpropsだけで決まる。 */
-export function TownMap({ tiles, shops, selected, onSelect }: Props) {
+export function TownMap({ tiles, shops, walkers, selected, onSelect }: Props) {
   const container = useRef<HTMLDivElement>(null);
   const scene = useRef<TownScene | null>(null);
-  const current = useRef({ tiles, shops, selected, onSelect });
-  current.current = { tiles, shops, selected, onSelect };
+  const current = useRef({ tiles, shops, walkers, selected, onSelect });
+  current.current = { tiles, shops, walkers, selected, onSelect };
 
   useEffect(() => {
     let disposed = false;
@@ -23,7 +24,7 @@ export function TownMap({ tiles, shops, selected, onSelect }: Props) {
       if (disposed || !container.current) return;
       destroy = startTown(container.current, (id) => current.current.onSelect(id), (ready) => {
         scene.current = ready;
-        ready.show(current.current.tiles, current.current.selected, current.current.shops);
+        ready.show(current.current.tiles, current.current.selected, current.current.shops, current.current.walkers);
       });
     });
     return () => {
@@ -33,7 +34,7 @@ export function TownMap({ tiles, shops, selected, onSelect }: Props) {
     };
   }, []);
 
-  useEffect(() => scene.current?.show(tiles, selected, shops), [tiles, selected, shops]);
+  useEffect(() => scene.current?.show(tiles, selected, shops, walkers), [tiles, selected, shops, walkers]);
 
   return (
     <div className="map">

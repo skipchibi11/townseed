@@ -46,7 +46,7 @@ button:disabled { background: #8c9486; cursor: not-allowed; }
 .town .player { margin-left: auto; overflow: hidden; text-overflow: ellipsis; }
 .town aside { display: grid; grid-template-rows: auto auto minmax(0, 1fr); min-height: 0; }
 .town nav { display: flex; gap: 0.25rem; padding: 0.5rem 1rem 0; border-bottom: 2px solid #3f6f35; }
-.town nav button { flex: 1; color: #2f3a2c; background: #e3dfcd; border-radius: 4px 4px 0 0; }
+.town nav button { flex: 1 0 auto; padding-inline: 0.5rem; white-space: nowrap; color: #2f3a2c; background: #e3dfcd; border-radius: 4px 4px 0 0; }
 .town nav button[aria-pressed="true"] { color: #fff; background: #3f6f35; }
 .town .notice { margin: 0; padding: 0.5rem 1rem; min-height: 1.5em; background: #fffdf5; }
 .town .panel { padding: 1rem; overflow-y: auto; display: grid; grid-template-columns: minmax(0, 1fr); gap: 1.5rem; align-content: start; }

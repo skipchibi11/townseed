@@ -4,13 +4,14 @@ import { advance, facilitiesLook, fieldLook, formatGameTime, formatMoney, neighb
 import { HistoryPanel } from "./HistoryPanel";
 import { MarketPanel } from "./MarketPanel";
 import { ParcelPanel } from "./ParcelPanel";
+import { PopulationPanel } from "./PopulationPanel";
 import { type Tile, TownMap } from "./TownMap";
-import type { MapShop } from "./residents";
+import { type MapShop, walkerCount } from "./residents";
 import { useTown } from "./useTown";
 
 type Props = { api: Api; player: Player; onLogout: () => void };
 
-const panels = { parcel: "区画", market: "市場", history: "取引履歴" };
+const panels = { parcel: "区画", market: "市場", town: "街", history: "取引履歴" };
 type Panel = keyof typeof panels;
 
 export function TownView({ api, player, onLogout }: Props) {
@@ -89,11 +90,12 @@ export function TownView({ api, player, onLogout }: Props) {
       <header>
         <h1>Townseed</h1>
         <span>{formatGameTime(now)}</span>
+        {town.population && <span>人口 {town.population.population.toLocaleString("ja-JP")}人</span>}
         <Balance account={town.account} />
         <span className="player">{player.displayName}</span>
         <button type="button" onClick={onLogout}>ログアウト</button>
       </header>
-      <TownMap tiles={tiles} shops={shops} selected={parcel?.id ?? null} onSelect={select} />
+      <TownMap tiles={tiles} shops={shops} walkers={walkerCount(town.population?.population)} selected={parcel?.id ?? null} onSelect={select} />
       <aside>
         <nav aria-label="表示の切り替え">
           {(Object.keys(panels) as Panel[]).map((key) => (
@@ -106,6 +108,7 @@ export function TownView({ api, player, onLogout }: Props) {
           {panel === "market" && (
             <MarketPanel api={api} stocks={town.stocks} account={town.account} onUnauthorized={onLogout} actions={actions} />
           )}
+          {panel === "town" && <PopulationPanel population={town.population} />}
           {panel === "history" && <HistoryPanel api={api} account={town.account} onUnauthorized={onLogout} />}
         </div>
       </aside>

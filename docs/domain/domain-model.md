@@ -227,6 +227,7 @@ classDiagram
 | Hold | 支払えるのはプレイヤーと住民、受け取れるのはプレイヤーと運営だけ。支払先と金額は後から変えない。支払いと解除は、確保中のものにどちらか1回だけ |
 | Payout | 金額は1以上。同じIDの支払いは1回だけ |
 | Allowance | 発行後の住民の残高は、発行の前から超えていない限り上限を超えない。同じIDの発行は1回だけ |
+| Census | 1日に1件。人口は20人を下回らず、増えるときに上限を超えない。買えた数は、欲しがった数を超えない |
 | LedgerEntry | 金額は1以上。作成後に変更しない。移動元と移動先は異なる口座 |
 
 同時更新では、集約の版による楽観的ロックか行ロックを使い、数量と残高にはCHECK制約も付ける。
@@ -343,7 +344,7 @@ stateDiagram-v2
 | イベント | 発行元 | 受信側の処理 |
 |---|---|---|
 | `player.registered` | Player | Landが初期区画を、Inventoryが種を付与する |
-| `land.parcel_owner_changed` | Land | Farmが耕作者と農地かどうかを、ProductionとShopが所有者と商工業地かどうかを更新する |
+| `land.parcel_owner_changed` | Land | Farmが耕作者と農地かどうかを、ProductionとShopが所有者と商工業地かどうかを、Populationが所有者のいる区画の数を更新する |
 | `farm.planting_requested` | Farm | Inventoryが種を出庫する |
 | `inventory.seed_consumed` | Inventory | Farmが成長を開始する |
 | `inventory.seed_rejected` | Inventory | Farmが栽培を取り消す |
@@ -381,5 +382,5 @@ stateDiagram-v2
 |---|---|---|
 | `farm.field_updated` | Farm | 畑の作成、成長の開始、収穫のたびに、Townが畑の様子を更新する |
 | `production.workshop_updated` | Production | 加工場が使えるようになった時と、製造の開始、完了のたびに、Townが加工場の様子を更新する |
-| `wallet.allowance_completed` | Wallet | 住民の口座へ発行した。受信するPopulationは次の段階で作る |
+| `wallet.allowance_completed` | Wallet | 住民の口座へ発行した。Populationが、その日の発行額を記録する |
 | `shop.shop_updated` | Shop | 店舗が使えるようになった時と、陳列の開始、終了、販売のたびに、Townが店舗の様子を更新する |

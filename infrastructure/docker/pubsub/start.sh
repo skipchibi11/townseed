@@ -46,6 +46,8 @@ subscription shop.inventory-events
 subscription town.farm-events
 subscription town.production-events
 subscription town.shop-events
+subscription population.land-events
+subscription population.wallet-events
 
 # 失敗し続けたイベントを調査するための受け皿。最後に作り、ヘルスチェックの目印にする
 curl -fsS -o /dev/null -X PUT -H 'Content-Type: application/json' \

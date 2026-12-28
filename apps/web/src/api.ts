@@ -124,6 +124,15 @@ export type Scenery = {
   shops: { parcelId: string; stocked: boolean; visits: number }[];
 };
 
+/** 街全体の人口。satisfactionは前の日の満足度（%）で、買い物の記録がなければnull。 */
+export type Population = {
+  population: number;
+  limit: number;
+  satisfaction: number | null;
+  /** 住民が今日1日に欲しがる数。 */
+  demands: { item: string; quantity: number }[];
+};
+
 export class ApiError extends Error {
   readonly status: number;
   readonly code: string;
@@ -171,6 +180,7 @@ export function createApi(token: string) {
     },
     register: (displayName: string) => call<Player>("POST", "/player/v1/players", { displayName }),
     parcels: async () => (await call<{ parcels: Parcel[] }>("GET", "/land/v1/parcels")).parcels,
+    population: () => call<Population>("GET", "/population/v1/population"),
     scenery: () => call<Scenery>("GET", "/town/v1/scenery"),
     stocks: async () => (await call<{ stocks: Stock[] }>("GET", "/inventory/v1/stocks")).stocks,
     crops: async () => (await call<{ crops: Crop[] }>("GET", "/farm/v1/crops")).crops,

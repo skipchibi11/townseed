@@ -29,11 +29,16 @@ export type Resident = {
   timer: number;
 };
 
+const MIN_WALKERS = 20;
+const MAX_WALKERS = 40;
 const LOOK_CHANCE = 0.15; // 角で、近くの店をのぞきに行く割合
 const LOOK_DISTANCE = 10;
 const STAY_SECONDS = 3;
 const BAG_SECONDS = 40;
 const MAX_BUYERS = 3; // 一度に多く売れても、店の前が混み合わないようにする
+
+/** 地図に描く住民の数。人口がわからなければ、最も少ない人数にする。 */
+export const walkerCount = (population = MIN_WALKERS) => Math.min(MAX_WALKERS, population);
 
 /** 前回の取得から新しく売れた店舗を、描く買い物客の数だけ並べる。 */
 export function newBuyers(before: MapShop[], after: MapShop[]): string[] {
@@ -53,28 +58,38 @@ export class Residents {
 
   constructor(count: number, random: () => number = Math.random) {
     this.random = random;
-    this.all = Array.from({ length: count }, (_, id) => {
-      const corner = this.pick(corners.map((_, i) => i));
-      const next = this.pick(neighbors(corner));
-      const [from, to] = [corners[corner]!, corners[next]!];
-      const lane = { u: (random() - 0.5) * 0.36, v: (random() - 0.5) * 0.36 };
-      const at = random();
-      return {
-        id,
-        position: { u: from.u + (to.u - from.u) * at + lane.u, v: from.v + (to.v - from.v) * at + lane.v },
-        heading: { u: to.u - from.u, v: to.v - from.v },
-        bag: false,
-        inside: false,
-        speed: 0.45 + random() * 0.25,
-        lane,
-        path: [this.toCorner(next, lane)],
-        corner,
-        cameFrom: corner,
-        purpose: "stroll",
-        errand: null,
-        timer: 0,
-      };
-    });
+    this.all = [];
+    this.setCount(count);
+  }
+
+  /** 歩く人数を変える。増えた人は、道の途中から歩き始める。 */
+  setCount(count: number) {
+    this.all.length = Math.min(this.all.length, count);
+    while (this.all.length < count) this.all.push(this.arrive(this.all.length));
+  }
+
+  private arrive(id: number): Resident {
+    const { random } = this;
+    const corner = this.pick(corners.map((_, i) => i));
+    const next = this.pick(neighbors(corner));
+    const [from, to] = [corners[corner]!, corners[next]!];
+    const lane = { u: (random() - 0.5) * 0.36, v: (random() - 0.5) * 0.36 };
+    const at = random();
+    return {
+      id,
+      position: { u: from.u + (to.u - from.u) * at + lane.u, v: from.v + (to.v - from.v) * at + lane.v },
+      heading: { u: to.u - from.u, v: to.v - from.v },
+      bag: false,
+      inside: false,
+      speed: 0.45 + random() * 0.25,
+      lane,
+      path: [this.toCorner(next, lane)],
+      corner,
+      cameFrom: corner,
+      purpose: "stroll",
+      errand: null,
+      timer: 0,
+    };
   }
 
   setShops(shops: MapShop[]) {
