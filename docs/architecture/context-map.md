@@ -91,6 +91,6 @@ flowchart LR
 - **MarketとEconomy**: 商品ごとの市場価格（直近価格、期間平均）は取引を持つMarketが計算する。物価指数など複数の商品や業種にまたがる指標はEconomyが計算する。
 - **LandとBuilding**: Landは区画と権利、Buildingはその上の建物を持つ。Landの「建物」は建物IDの参照だけとする。
 - **BuildingとTown**: 建物の状態はBuilding、街区・道路・公共施設と街全体の見え方はTownが持つ。
-- **PopulationとConsumption**: 人数と満足度はPopulation、何をいくらで買うかはConsumptionが決める。
+- **PopulationとConsumption**: Phase 4では、人数、満足度、需要のすべてをPopulationが決める。需要の規則が複雑になったら、Consumptionに分ける（[ADR 0013](../adr/0013-population-and-town.md)）。
 - **MarketとShop**: Marketはプレイヤー間の取引、Shopは店舗から街の客への販売を扱う（[ADR 0009](../adr/0009-production-and-shop.md)）。
 - **畜産**: 担当するコンテキストが決まっていない（[未確定の仕様](../requirements.md#未確定の仕様)の14）。
