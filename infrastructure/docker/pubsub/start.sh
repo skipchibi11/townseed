@@ -28,6 +28,9 @@ for name in player-events land-events inventory-events farm-events inventory-com
 
 subscription land.player-events
 subscription land.wallet-events
+subscription land.farm-events
+subscription land.production-events
+subscription land.shop-events
 subscription inventory.player-events
 subscription inventory.farm-events
 subscription inventory.inventory-commands

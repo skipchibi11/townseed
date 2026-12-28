@@ -31,7 +31,7 @@ type population struct {
 // newPopulation の時計は10日目の12時から始まり、現実の1時間がゲーム内の1日になる。
 func newPopulation(t *testing.T) *population {
 	epoch := time.Date(2026, 12, 28, 0, 0, 0, 0, time.UTC)
-	p := &population{T: t, pool: openDatabase(t, "purchases, days, owned_parcels, outbox, processed_events"), now: epoch.Add(10*time.Hour + 30*time.Minute)}
+	p := &population{T: t, pool: openDatabase(t, "purchases, days, parcels, outbox, processed_events"), now: epoch.Add(10*time.Hour + 30*time.Minute)}
 	p.service = application.NewService(persistence.NewStore(p.pool), func() time.Time { return p.now }, domain.Calendar{Epoch: epoch, Rate: 24})
 	p.handler = httpapi.NewHandler(p.service, p.pool, authenticate, slog.New(slog.DiscardHandler))
 	return p
@@ -121,6 +121,12 @@ func TestPopulation(t *testing.T) {
 	parcel := uuid.New().String()
 	p.send("land.parcel_owner_changed.v1", `{"parcelId":%q,"ownerId":"alice","use":"farmland","version":1}`, parcel)
 	p.send("land.parcel_owner_changed.v1", `{"parcelId":%q,"ownerId":"bob","use":"farmland","version":2}`, parcel)
+	p.expect(`{"limit":25,"population":20,"satisfaction":null}`)
+	// 運営が買い取ると数えない。遅れて届いた古い通知では戻らず、次の所有者が決まるとまた数える
+	p.send("land.parcel_owner_changed.v1", `{"parcelId":%q,"ownerId":null,"use":null,"version":4}`, parcel)
+	p.send("land.parcel_owner_changed.v1", `{"parcelId":%q,"ownerId":"bob","use":"farmland","version":3}`, parcel)
+	p.expect(`{"limit":20,"population":20,"satisfaction":null}`)
+	p.send("land.parcel_owner_changed.v1", `{"parcelId":%q,"ownerId":"carol","use":"business","version":5}`, parcel)
 	p.expect(`{"limit":25,"population":20,"satisfaction":null}`)
 
 	// 住民は、発行を受け取ってから、過ぎた時間の分をまとめて買う

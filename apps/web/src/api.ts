@@ -2,7 +2,7 @@
 
 export type CropId = "carrot" | "potato" | "tomato" | "wheat" | "strawberry";
 
-export type Crop = { id: CropId; growthDays: number; produce: number; seeds: number };
+export type Crop = { id: CropId; growthSeconds: number; produce: number; seeds: number };
 
 export type LandUse = "farmland" | "business";
 
@@ -14,8 +14,10 @@ export type Parcel = {
   ownership: "none" | "mine" | "other";
   /** 用途。所有者がいない区画ではnull。 */
   use: LandUse | null;
-  /** 運営の販売価格。今は購入できない区画ではnull。 */
+  /** 運営の販売価格か、ほかのプレイヤーの売り出し価格。今は購入できない区画ではnull。 */
   price: number | null;
+  /** 自分の区画を売るための情報。ほかの区画と、売れない初期区画ではnull。 */
+  resale: { askingPrice: number | null; buybackPrice: number; inProgress: boolean } | null;
 };
 
 export type ParcelPurchase = {
@@ -23,8 +25,8 @@ export type ParcelPurchase = {
   parcelId: string;
   use: LandUse;
   price: number;
-  status: "pending" | "paying" | "completed" | "cancelled";
-  cancelReason: "insufficient_funds" | "account_not_found" | null;
+  status: "preparing" | "pending" | "paying" | "completed" | "cancelled";
+  cancelReason: "insufficient_funds" | "account_not_found" | "in_use" | null;
 };
 
 export type Planting = {
@@ -70,7 +72,7 @@ export type Order = {
 
 export type MarketPrice = { item: string; lastPrice: number; averagePrice: number | null; volume: number };
 
-export type Recipe = { id: string; ingredients: { item: string; quantity: number }[]; output: number; days: number };
+export type Recipe = { id: string; ingredients: { item: string; quantity: number }[]; output: number; seconds: number };
 
 export type Run = {
   id: string;
@@ -90,7 +92,7 @@ export type Workshop = {
   run: Run | null;
 };
 
-export type Production = { price: number; workshops: Workshop[]; recipes: Recipe[] };
+export type Production = { price: number; workshops: Workshop[]; recipes: Recipe[]; maxSeconds: number | null };
 
 export type Goods = { item: string; basePrice: number };
 
@@ -193,15 +195,19 @@ export function createApi(token: string) {
     createField: (parcelId: string) => call<Field>("POST", "/farm/v1/fields", { parcelId }),
     plant: (fieldId: string, crop: CropId, key: string) => post<Planting>(`/farm/v1/fields/${fieldId}/plantings`, key, { crop }),
     harvest: (plantingId: string) => call<Planting>("POST", `/farm/v1/plantings/${plantingId}/harvest`),
-    purchaseParcel: (parcelId: string, use: LandUse, key: string) =>
-      post<ParcelPurchase>(`/land/v1/parcels/${parcelId}/purchases`, key, { use }),
+    /** 運営が販売する区画では用途を、売り出し中の区画では画面に表示した価格を指定する。 */
+    purchaseParcel: (parcelId: string, request: { use: LandUse } | { price: number }, key: string) =>
+      post<ParcelPurchase>(`/land/v1/parcels/${parcelId}/purchases`, key, request),
+    offerParcel: (parcelId: string, price: number) => call<Parcel>("PUT", `/land/v1/parcels/${parcelId}/asking-price`, { price }),
+    withdrawParcel: (parcelId: string) => call<Parcel>("DELETE", `/land/v1/parcels/${parcelId}/asking-price`),
+    sellToOperator: (parcelId: string, key: string) => post<ParcelPurchase>(`/land/v1/parcels/${parcelId}/buybacks`, key),
     purchase: (id: string) => call<ParcelPurchase>("GET", `/land/v1/purchases/${id}`),
     async production(): Promise<Production> {
-      const [{ price, workshops }, { recipes }] = await Promise.all([
+      const [{ price, workshops }, { recipes, maxSeconds }] = await Promise.all([
         call<{ price: number; workshops: Workshop[] }>("GET", "/production/v1/workshops"),
-        call<{ recipes: Recipe[] }>("GET", "/production/v1/recipes"),
+        call<{ recipes: Recipe[]; maxSeconds: number | null }>("GET", "/production/v1/recipes"),
       ]);
-      return { price, workshops, recipes };
+      return { price, workshops, recipes, maxSeconds };
     },
     installWorkshop: (parcelId: string, key: string) => post<Workshop>("/production/v1/workshops", key, { parcelId }),
     startRun: (workshopId: string, recipe: string, batches: number, key: string) =>

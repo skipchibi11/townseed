@@ -97,6 +97,7 @@ services:
       DATABASE_URL: postgres://farm:${FARM_DB_PASSWORD:?run make init}@postgres:5432/farm?sslmode=disable
       GAME_EPOCH: ${GAME_EPOCH:?run make init}
       GAME_TIME_RATE: ${GAME_TIME_RATE:?run make init}
+      MAX_WORK_SECONDS: ${MAX_WORK_SECONDS:-}
     ports:
       - "127.0.0.1:${FARM_PORT:-8081}:8080"
 
@@ -127,6 +128,7 @@ services:
       DATABASE_URL: postgres://production:${PRODUCTION_DB_PASSWORD:?run make init}@postgres:5432/production?sslmode=disable
       GAME_EPOCH: ${GAME_EPOCH:?run make init}
       GAME_TIME_RATE: ${GAME_TIME_RATE:?run make init}
+      MAX_WORK_SECONDS: ${MAX_WORK_SECONDS:-}
     ports:
       - "127.0.0.1:${PRODUCTION_PORT:-8088}:8080"
 

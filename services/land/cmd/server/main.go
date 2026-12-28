@@ -70,6 +70,15 @@ func run(logger *slog.Logger) error {
 	background.Go(func() {
 		messaging.RunSubscriber(ctx, client, "land.wallet-events", service.HandleEvent, logger)
 	})
+	background.Go(func() {
+		messaging.RunSubscriber(ctx, client, "land.farm-events", service.HandleEvent, logger)
+	})
+	background.Go(func() {
+		messaging.RunSubscriber(ctx, client, "land.production-events", service.HandleEvent, logger)
+	})
+	background.Go(func() {
+		messaging.RunSubscriber(ctx, client, "land.shop-events", service.HandleEvent, logger)
+	})
 	background.Go(func() { resendStalledPurchases(ctx, service, logger) })
 
 	authenticate := httpapi.NewTokenVerifier(env["AUTH_ISSUER"], env["AUTH_AUDIENCE"], env["AUTH_JWKS_URL"])

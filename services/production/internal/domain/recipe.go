@@ -17,20 +17,20 @@ type (
 	}
 )
 
-// Recipe は加工品1種類の作り方。数量と日数は1回分。
+// Recipe は加工品1種類の作り方。数量と時間は1回分。
 type Recipe struct {
 	Item        ItemID // 完成する品目
 	Ingredients []Ingredient
 	Output      int64
-	Days        int64 // ゲーム内の日数
+	Duration    GameTime
 }
 
 var recipes = []Recipe{
-	{"flour", []Ingredient{{"wheat", 6}}, 3, 1},
-	{"bread", []Ingredient{{"flour", 3}}, 3, 1},
-	{"tomato_sauce", []Ingredient{{"tomato", 6}}, 3, 1},
-	{"vegetable_soup", []Ingredient{{"potato", 3}, {"carrot", 3}}, 2, 1},
-	{"strawberry_jam", []Ingredient{{"strawberry", 6}}, 3, 2},
+	{"flour", []Ingredient{{"wheat", 6}}, 3, Day / 2},
+	{"bread", []Ingredient{{"flour", 3}}, 3, Day / 2},
+	{"tomato_sauce", []Ingredient{{"tomato", 6}}, 3, Day / 2},
+	{"vegetable_soup", []Ingredient{{"potato", 3}, {"carrot", 3}}, 2, Day / 2},
+	{"strawberry_jam", []Ingredient{{"strawberry", 6}}, 3, Day},
 }
 
 // Recipes はすべてのレシピを返す。

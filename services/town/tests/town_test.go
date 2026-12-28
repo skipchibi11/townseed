@@ -65,6 +65,27 @@ func TestScenery(t *testing.T) {
 	}
 	expect(fmt.Sprintf(`{"fields":[{"crop":null,"maturesAt":null,"parcelId":%q,"startedAt":null}],"landscape":{"nextAt":400,"stage":3},"shops":[{"parcelId":%q,"stocked":true,"visits":20}],"workshops":[{"parcelId":%q,"working":true}]}`, field, shop, workshop))
 
+	// 撤去した設備は消え、遅れて届いた古い通知では戻らない。作り直すと、また現れる
+	const none = `{"fields":[],"landscape":{"nextAt":400,"stage":3},"shops":[],"workshops":[]}`
+	facilities := func(suffix string, version int) {
+		t.Helper()
+		for _, err := range []error{
+			handle("farm.field_updated.v1", `{"parcelId":%q,"crop":null,"startedAt":null,"maturesAt":null,"version":%d%s}`, field, version, suffix),
+			handle("production.workshop_updated.v1", `{"parcelId":%q,"working":false,"version":%d%s}`, workshop, version, suffix),
+			handle("shop.shop_updated.v1", `{"parcelId":%q,"stocked":false,"visits":0,"version":%d%s}`, shop, version, suffix),
+		} {
+			if err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	facilities(`,"removed":true`, latest+3)
+	expect(none)
+	facilities("", latest+2)
+	expect(none)
+	facilities("", latest+4)
+	expect(fmt.Sprintf(`{"fields":[{"crop":null,"maturesAt":null,"parcelId":%q,"startedAt":null}],"landscape":{"nextAt":400,"stage":3},"shops":[{"parcelId":%q,"stocked":false,"visits":0}],"workshops":[{"parcelId":%q,"working":false}]}`, field, shop, workshop))
+
 	// 人口が最後の段階に達すると次はなくなり、減れば前の段階に戻る
 	for i, stage := range []struct {
 		population int

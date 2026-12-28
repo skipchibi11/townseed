@@ -2,7 +2,7 @@ import { expect, test } from "vitest";
 import type { CropId, Stage } from "./api";
 import { cropNames, type Facilities } from "./game";
 import {
-  ART_H, type Dots, fountainFrames, hasBench, hasFountain, hasLamp, paintBench, paintBusiness, paintFountain, paintGround, paintLamp, paintRail, paintRoad, paintTile, TILE_W, tileVariant,
+  ART_H, type Dots, fountainFrames, hasBench, hasFountain, hasLamp, paintBench, paintBusiness, paintFountain, paintGround, paintLamp, paintRail, paintRoad, paintSaleSign, paintTile, TILE_W, tileVariant,
 } from "./tileArt";
 import { roadTiles } from "./streets";
 
@@ -67,6 +67,7 @@ test("道、橋、道端の物の絵は、枠からはみ出さない", () => {
   record("grass", (dots) => paintGround(dots, false));
   record("water", (dots) => paintGround(dots, true));
   record("lamp", paintLamp);
+  record("sale sign", paintSaleSign);
   record("back", (dots) => paintRail(dots, "back"));
   record("front", (dots) => paintRail(dots, "front"));
   for (const kind of ["column", "row"] as const) record(`bench ${kind}`, (dots) => paintBench(dots, kind));

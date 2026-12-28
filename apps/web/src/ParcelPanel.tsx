@@ -1,7 +1,8 @@
 import { useState } from "react";
 import type { Crop, LandUse, Parcel, Scenery, Stock } from "./api";
-import { cropNames, fieldLook, formatMoney, formatRemaining, growth, itemName, landUseNames, neighborFacilities } from "./game";
+import { cropNames, fieldLook, formatDuration, formatMoney, formatRemaining, growth, itemName, landUseNames, neighborFacilities } from "./game";
 import { ShopPanel, shopSummary } from "./ShopPanel";
+import { SellPanel } from "./SellPanel";
 import type { Town, useTown } from "./useTown";
 import { WorkshopPanel, workshopSummary } from "./WorkshopPanel";
 
@@ -13,6 +14,7 @@ type Props = {
   actions: Pick<
     ReturnType<typeof useTown>,
     | "busy" | "createField" | "plant" | "harvest" | "purchaseParcel"
+    | "offerParcel" | "withdrawParcel" | "sellToOperator"
     | "installWorkshop" | "startRun" | "installShop" | "placeDisplay" | "withdrawDisplay"
   >;
 };
@@ -25,7 +27,12 @@ export function ParcelPanel({ town, now, parcel, onSelect, actions }: Props) {
       <section>
         <h2>{parcel?.ownership === "mine" ? "あなたの区画" : "区画"}</h2>
         {mine.length === 0 && <p>区画を準備しています</p>}
-        {parcel?.ownership === "other" && <Neighbor town={town} now={now} parcel={parcel} />}
+        {parcel?.ownership === "other" && (
+          <>
+            <Neighbor town={town} now={now} parcel={parcel} />
+            <Offered town={town} parcel={parcel} actions={actions} />
+          </>
+        )}
         {parcel?.ownership === "none" && <Unowned key={parcel.id} town={town} parcel={parcel} actions={actions} />}
         {parcel?.ownership === "mine" && parcel.use === "business" && (
           <div className="facilities" key={parcel.id}>
@@ -41,6 +48,12 @@ export function ParcelPanel({ town, now, parcel, onSelect, actions }: Props) {
         )}
         {parcel?.ownership === "mine" && parcel.use !== "business" && <Farming town={town} now={now} parcel={parcel} actions={actions} />}
       </section>
+      {parcel?.ownership === "mine" && (
+        <section key={`sell-${parcel.id}`}>
+          <h2>土地の売却</h2>
+          <SellPanel parcel={parcel} actions={actions} />
+        </section>
+      )}
       {(mine.length > 1 || (mine.length === 1 && parcel?.ownership !== "mine")) && (
         <section>
           <h2>自分の区画の一覧</h2>
@@ -128,8 +141,25 @@ function Unowned({ town, parcel, actions }: DetailProps) {
           </label>
         ))}
       </fieldset>
-      <button type="button" disabled={actions.busy || short} onClick={() => actions.purchaseParcel(parcel.id, use)}>
+      <button type="button" disabled={actions.busy || short} onClick={() => actions.purchaseParcel(parcel.id, { use })}>
         {landUseNames[use]}として{formatMoney(parcel.price)}で購入する
+      </button>
+      {town.account && short && <p><small>残高が足りません</small></p>}
+    </>
+  );
+}
+
+/** 売り出し中の、ほかのプレイヤーの区画を買う。 */
+function Offered({ town, parcel, actions }: DetailProps) {
+  if (town.purchasing.includes(parcel.id)) return <p>購入の手続き中です</p>;
+  const { price } = parcel;
+  if (price === null) return null;
+  const short = !town.account || town.account.available < price;
+  return (
+    <>
+      <p>所有者が売り出しています。今ある{parcel.use === "business" ? "加工場と店舗" : "畑"}も一緒に受け取れます。使用中の間は買えません</p>
+      <button type="button" disabled={actions.busy || short} onClick={() => actions.purchaseParcel(parcel.id, { price })}>
+        {formatMoney(price)}で購入する
       </button>
       {town.account && short && <p><small>残高が足りません</small></p>}
     </>
@@ -150,7 +180,7 @@ function Farming({ town, now, parcel, actions }: DetailProps & { now: number }) 
             <button type="button" disabled={actions.busy || seedsOf(town.stocks, c) === 0} onClick={() => actions.plant(field.id, c.id)}>
               {cropNames[c.id]}を植える
             </button>
-            <small>種{seedsOf(town.stocks, c)}個、{c.growthDays}日で{c.produce}個</small>
+            <small>種{seedsOf(town.stocks, c)}個、{formatDuration(c.growthSeconds, town.gameTime.rate)}で{c.produce}個</small>
           </li>
         ))}
       </ul>

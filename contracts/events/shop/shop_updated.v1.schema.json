@@ -59,9 +59,13 @@
           "description": "住民が買い物に来た回数の合計",
           "minimum": 0
         },
+        "removed": {
+          "type": "boolean",
+          "description": "店舗を撤去したか。ない場合はfalseとみなす"
+        },
         "version": {
           "type": "integer",
-          "description": "店舗ごとに増える版。古い通知を見分けるために使う",
+          "description": "区画ごとに増える版。撤去して作り直しても続きから数える。古い通知を見分けるために使う",
           "minimum": 1
         }
       }
@@ -80,6 +84,21 @@
         "stocked": true,
         "visits": 4,
         "version": 6
+      }
+    },
+    {
+      "eventId": "0199f6c2-0000-7000-8000-00000000000a",
+      "eventType": "shop.shop_updated.v1",
+      "occurredAt": "2026-12-26T13:00:00Z",
+      "aggregateId": "0199f6c2-0000-7000-8000-000000000003",
+      "correlationId": "0199f6c2-0000-7000-8000-00000000000b",
+      "data": {
+        "shopId": "0199f6c2-0000-7000-8000-000000000003",
+        "parcelId": "0199f6c2-0000-7000-8000-000000000001",
+        "stocked": false,
+        "visits": 4,
+        "removed": true,
+        "version": 7
       }
     }
   ]

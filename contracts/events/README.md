@@ -47,6 +47,10 @@
 - `aggregateId` とordering keyには、Walletでは `holdId`（運営からの支払いは `payoutId`、住民への発行は `allowanceId`）、Inventoryでは引当に関する依頼に `reservationId`、出庫に `issueId`、入庫に `receiptId`、Shopでは `purchaseId` を使う。
 - 結果が届かないときは、同じIDと同じ内容で依頼を再送する。通貨や在庫は二重に動かず、同じ結果がもう一度届く。
 
+## 区画の売買の確認
+
+`land.transfer_requested` には、Farm、Production、Shopがそれぞれ `<発行元>.transfer_checked` で答える（[ADR 0017](../../docs/adr/0017-land-resale.md)）。同じ問い合わせに複数のサービスが答えるため、依頼ではなくLandの通知として `land-events` に流す。`transfer_requested`、`transfer_cancelled`、`parcel_owner_changed` は区画の版を共有し、受信側は保存済みの版より古い通知を使わない。答えが届かなければ、Landが同じ版で再送する。
+
 ## 様子の通知
 
 `land.parcel_owner_changed`、`farm.field_updated`、`production.workshop_updated`、`shop.shop_updated`、`population.population_updated` は、変わった後の状態と版を知らせる。受信側は、保存済みの版より新しい通知だけを使う。順序が入れ替わったり途中の通知が失われたりしても、最後の通知で正しい状態になる。

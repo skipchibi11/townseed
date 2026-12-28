@@ -102,7 +102,7 @@ function StartForm({ town, workshop, recipes, actions }: { town: Town; workshop:
           </li>
         ))}
       </ul>
-      <p>{recipe.output * (batches ?? 1)}個を{formatDuration(recipe.days * (batches ?? 1) * 24 * 60 * 60, town.gameTime.rate)}で作ります。途中で取り消せません</p>
+      <p>{recipe.output * (batches ?? 1)}個を{formatDuration(Math.min(recipe.seconds * (batches ?? 1), town.production?.maxSeconds ?? Infinity), town.gameTime.rate)}で作ります。途中で取り消せません</p>
       <button type="submit" disabled={actions.busy || batches === null || short}>{short ? "材料が足りません" : "製造を始める"}</button>
     </form>
   );

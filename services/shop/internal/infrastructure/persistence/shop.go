@@ -12,9 +12,9 @@ import (
 )
 
 const (
-	shopColumns    = "id::text, parcel_id::text, player_id, price, status, cancel_reason"
+	shopColumns    = "s.id::text, s.parcel_id::text, p.owner_id, s.price, s.status, s.cancel_reason, p.transfer_id IS NOT NULL"
 	displayColumns = "id::text, shop_id::text, player_id, shelf, item_id, unit_price, quantity, remaining, status, reject_reason"
-	selectShop     = "SELECT " + shopColumns + " FROM shops "
+	selectShop     = "SELECT " + shopColumns + " FROM shops s JOIN parcels p ON p.id = s.parcel_id "
 	selectDisplay  = "SELECT " + displayColumns + " FROM displays "
 	selectSale     = "SELECT id::text, purchase_id::text, display_id::text, player_id, quantity, total, date, status FROM sales "
 )
@@ -49,9 +49,11 @@ var (
 )
 
 func (s *Store) ListShops(ctx context.Context, player domain.PlayerID) ([]application.ShopState, error) {
-	// IDは受け付けた順に大きくなる
-	shops, err := many[domain.Shop](s.pool.Query(ctx, "SELECT DISTINCT ON (parcel_id) "+shopColumns+
-		" FROM shops WHERE player_id = $1 ORDER BY parcel_id, id DESC", player))
+	// IDは受け付けた順に大きくなる。前の所有者が取り消された設置は含めない
+	shops, err := many[domain.Shop](s.pool.Query(ctx, "SELECT DISTINCT ON (s.parcel_id) "+shopColumns+
+		` FROM shops s JOIN parcels p ON p.id = s.parcel_id
+		WHERE p.owner_id = $1 AND s.status <> 'removed' AND (s.status <> 'cancelled' OR s.player_id = $1)
+		ORDER BY s.parcel_id, s.id DESC`, player))
 	if err != nil {
 		return nil, err
 	}
@@ -61,7 +63,7 @@ func (s *Store) ListShops(ctx context.Context, player domain.PlayerID) ([]applic
 		states[i].Shop, ids[i] = shop, string(shop.ID)
 	}
 	displays, err := many[domain.Display](s.pool.Query(ctx, "SELECT DISTINCT ON (shop_id, shelf) "+displayColumns+
-		" FROM displays WHERE shop_id = ANY($1::uuid[]) ORDER BY shop_id, shelf, id DESC", ids))
+		" FROM displays WHERE shop_id = ANY($1::uuid[]) AND player_id = $2 ORDER BY shop_id, shelf, id DESC", ids, player))
 	if err != nil {
 		return nil, err
 	}
@@ -80,37 +82,66 @@ func (t transaction) exists(ctx context.Context, query string, args ...any) (exi
 	return exists, err
 }
 
-func (t transaction) SaveParcel(ctx context.Context, p domain.Parcel, version int64) error {
-	_, err := t.tx.Exec(ctx, `INSERT INTO parcels (id, owner_id, business, version) VALUES ($1, $2, $3, $4)
-		ON CONFLICT (id) DO UPDATE SET owner_id = excluded.owner_id, business = excluded.business, version = excluded.version
-		WHERE parcels.version < excluded.version`, p.ID, p.Owner, p.Business, version)
-	return err
+func (t transaction) SaveParcel(ctx context.Context, p domain.Parcel) (bool, error) {
+	tag, err := t.tx.Exec(ctx, `INSERT INTO parcels (id, owner_id, business, transfer_id, version) VALUES ($1, $2, $3, nullif($4, '')::uuid, $5)
+		ON CONFLICT (id) DO UPDATE SET owner_id = excluded.owner_id, business = excluded.business,
+			transfer_id = excluded.transfer_id, version = excluded.version
+		WHERE parcels.version < excluded.version`, p.ID, p.Owner, p.Business, p.Transfer, p.Version)
+	return tag.RowsAffected() == 1, err
 }
 
 func (t transaction) LockParcel(ctx context.Context, id domain.ParcelID) (domain.Parcel, error) {
-	return oneParcel(t.tx.Query(ctx, "SELECT id::text, owner_id, business FROM parcels WHERE id = $1 FOR UPDATE", id))
+	return oneParcel(t.tx.Query(ctx, "SELECT id::text, owner_id, business, coalesce(transfer_id::text, ''), version FROM parcels WHERE id = $1 FOR UPDATE", id))
+}
+
+func (t transaction) IsParcelInUse(ctx context.Context, id domain.ParcelID) (inUse bool, err error) {
+	var shop domain.ShopID
+	var status domain.ShopStatus
+	err = t.tx.QueryRow(ctx, "SELECT id::text, status FROM shops WHERE parcel_id = $1 AND status NOT IN ('cancelled', 'removed') FOR UPDATE", id).
+		Scan(&shop, &status)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return false, nil
+	}
+	if err != nil || status != domain.ShopReady {
+		return true, err
+	}
+	// ロックを待つ間に変わった可能性があるため、ロックした後に読む
+	err = t.tx.QueryRow(ctx, "SELECT EXISTS (SELECT 1 FROM displays WHERE shop_id = $1 AND status IN ('reserving', 'open', 'withdrawing'))", shop).Scan(&inUse)
+	return inUse, err
+}
+
+func (t transaction) RemoveShop(ctx context.Context, parcel domain.ParcelID) (id domain.ShopID, err error) {
+	err = t.tx.QueryRow(ctx, "UPDATE shops SET status = 'removed' WHERE parcel_id = $1 AND status NOT IN ('cancelled', 'removed') RETURNING id::text", parcel).Scan(&id)
+	if errors.Is(err, pgx.ErrNoRows) {
+		err = domain.ErrShopNotFound
+	}
+	return id, err
 }
 
 func (t transaction) HasShop(ctx context.Context, parcel domain.ParcelID) (bool, error) {
-	return t.exists(ctx, "SELECT 1 FROM shops WHERE parcel_id = $1 AND status <> 'cancelled'", parcel)
+	return t.exists(ctx, "SELECT 1 FROM shops WHERE parcel_id = $1 AND status NOT IN ('cancelled', 'removed')", parcel)
 }
 
 func (t transaction) FindShopByKey(ctx context.Context, player domain.PlayerID, key string) (domain.Shop, error) {
-	return oneShop(t.tx.Query(ctx, selectShop+"WHERE player_id = $1 AND idempotency_key = $2", player, key))
+	return oneShop(t.tx.Query(ctx, selectShop+"WHERE s.player_id = $1 AND s.idempotency_key = $2", player, key))
 }
 
 func (t transaction) LockShop(ctx context.Context, id domain.ShopID) (domain.Shop, error) {
-	return oneShop(t.tx.Query(ctx, selectShop+"WHERE id = $1 FOR UPDATE", id))
+	if _, err := t.tx.Exec(ctx, "SELECT 1 FROM shops WHERE id = $1 FOR UPDATE", id); err != nil {
+		return domain.Shop{}, err
+	}
+	// ロックを待つ間に変わった可能性があるため、所有者と売買の有無は、ロックした後に読む
+	return oneShop(t.tx.Query(ctx, selectShop+"WHERE s.id = $1", id))
 }
 
 func (t transaction) LockStalledShops(ctx context.Context, before time.Time, limit int) ([]domain.Shop, error) {
-	return many[domain.Shop](t.tx.Query(ctx, selectShop+`WHERE status IN ('pending', 'paying') AND requested_at <= $1
-		ORDER BY requested_at LIMIT $2 FOR UPDATE SKIP LOCKED`, before, limit))
+	return many[domain.Shop](t.tx.Query(ctx, selectShop+`WHERE s.status IN ('pending', 'paying') AND s.requested_at <= $1
+		ORDER BY s.requested_at LIMIT $2 FOR UPDATE OF s SKIP LOCKED`, before, limit))
 }
 
 func (t transaction) AddShop(ctx context.Context, s domain.Shop, key string, requestedAt time.Time) error {
-	_, err := t.tx.Exec(ctx, `INSERT INTO shops (id, parcel_id, player_id, idempotency_key, price, status, cancel_reason, requested_at)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`, s.ID, s.Parcel, s.Owner, key, s.Price, s.Status, s.CancelReason, requestedAt)
+	_, err := t.tx.Exec(ctx, `INSERT INTO shops (id, parcel_id, player_id, idempotency_key, price, status, cancel_reason, requested_at, version)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, (SELECT coalesce(max(version), 0) FROM shops WHERE parcel_id = $2))`, s.ID, s.Parcel, s.Owner, key, s.Price, s.Status, s.CancelReason, requestedAt)
 	return err
 }
 
@@ -204,8 +235,8 @@ func (t transaction) SaveSale(ctx context.Context, s domain.Sale, requestedAt ti
 
 func (t transaction) RefreshShopView(ctx context.Context, id domain.ShopID, visits int64) (application.ShopView, error) {
 	view := application.ShopView{Shop: id}
-	err := t.tx.QueryRow(ctx, "UPDATE shops SET version = version + 1, visits = visits + $2 WHERE id = $1 RETURNING parcel_id::text, visits, version", id, visits).
-		Scan(&view.Parcel, &view.Visits, &view.Version)
+	err := t.tx.QueryRow(ctx, "UPDATE shops SET version = version + 1, visits = visits + $2 WHERE id = $1 RETURNING parcel_id::text, visits, status = 'removed', version", id, visits).
+		Scan(&view.Parcel, &view.Visits, &view.Removed, &view.Version)
 	if err != nil {
 		return view, err
 	}

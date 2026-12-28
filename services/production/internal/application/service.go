@@ -32,13 +32,17 @@ type Store interface {
 
 type Tx interface {
 	MarkProcessed(ctx context.Context, eventID string) (bool, error)
-	// SaveParcel は、保存済みの版より新しい場合だけ区画の複製を更新する。
-	SaveParcel(ctx context.Context, parcel domain.Parcel, version int64) error
+	// SaveParcel は、保存済みの版より新しい場合だけ区画の複製を更新し、更新したかを返す。
+	SaveParcel(ctx context.Context, parcel domain.Parcel) (bool, error)
 	// LockParcel は区画をロックして返す。知らない区画ならErrParcelNotFoundを返す。
 	LockParcel(ctx context.Context, id domain.ParcelID) (domain.Parcel, error)
+	// IsParcelInUse は、区画の加工場をロックし、設置の途中か、製造中かを返す。
+	IsParcelInUse(ctx context.Context, id domain.ParcelID) (bool, error)
 
 	// HasWorkshop は、設置中のものを含め、区画に加工場があるかを返す。
 	HasWorkshop(ctx context.Context, parcel domain.ParcelID) (bool, error)
+	// RemoveWorkshop は、区画の加工場を撤去してIDを返す。なければErrWorkshopNotFoundを返す。
+	RemoveWorkshop(ctx context.Context, parcel domain.ParcelID) (domain.WorkshopID, error)
 	// FindWorkshopByKey は、キーが未使用ならErrWorkshopNotFoundを返す。
 	FindWorkshopByKey(ctx context.Context, player domain.PlayerID, key string) (domain.Workshop, error)
 	// LockWorkshop は加工場をロックして返す。なければErrWorkshopNotFoundを返す。
@@ -79,6 +83,7 @@ type WorkshopView struct {
 	Workshop domain.WorkshopID `json:"workshopId"`
 	Parcel   domain.ParcelID   `json:"parcelId"`
 	Working  bool              `json:"working"`
+	Removed  bool              `json:"removed,omitempty"`
 	Version  int64             `json:"version"`
 }
 
@@ -91,6 +96,9 @@ type Service struct {
 func NewService(store Store, now Clock, calendar domain.Calendar) *Service {
 	return &Service{store, now, calendar}
 }
+
+// MaxWork は、1件の製造にかかるゲーム内の秒数の上限を返す。0なら上限はない。
+func (s *Service) MaxWork() domain.GameTime { return s.calendar.MaxWork() }
 
 // GameTime は現在のゲーム内時間と、現実の1秒で進む秒数を返す。
 func (s *Service) GameTime() (domain.GameTime, int64) {

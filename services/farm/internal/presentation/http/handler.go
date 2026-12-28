@@ -26,10 +26,10 @@ type fieldBody struct {
 }
 
 type cropBody struct {
-	ID         domain.CropID `json:"id"`
-	GrowthDays int64         `json:"growthDays"`
-	Produce    int64         `json:"produce"`
-	Seeds      int64         `json:"seeds"`
+	ID      domain.CropID   `json:"id"`
+	Growth  domain.GameTime `json:"growthSeconds"`
+	Produce int64           `json:"produce"`
+	Seeds   int64           `json:"seeds"`
 }
 
 func newPlantingBody(p domain.Planting) *plantingBody {
@@ -74,7 +74,7 @@ func (h handler) listCrops(w http.ResponseWriter, _ *http.Request, _ string) {
 	crops := domain.Crops()
 	body := make([]cropBody, len(crops))
 	for i, c := range crops {
-		body[i] = cropBody(c)
+		body[i] = cropBody{ID: c.ID, Growth: h.service.Growth(c), Produce: c.Produce, Seeds: c.Seeds}
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"crops": body})
 }
@@ -170,6 +170,7 @@ func (h handler) fail(w http.ResponseWriter, r *http.Request, err error) {
 		{domain.ErrPlantingNotFound, http.StatusNotFound, "planting_not_found", "栽培が見つかりません"},
 		{domain.ErrNotCultivator, http.StatusForbidden, "not_cultivator", "この区画では栽培できません"},
 		{domain.ErrNotFarmland, http.StatusConflict, "not_farmland", "商工業地には畑を作れません"},
+		{domain.ErrInTransfer, http.StatusConflict, "parcel_in_transfer", "この区画は売買の手続き中です"},
 		{domain.ErrFieldOccupied, http.StatusConflict, "field_occupied", "この畑ではすでに栽培しています"},
 		{domain.ErrNotMature, http.StatusConflict, "not_mature", "まだ収穫できません"},
 		{application.ErrKeyReused, http.StatusUnprocessableEntity, "idempotency_key_reused", "同じIdempotency-Keyが別の内容で使われています"},

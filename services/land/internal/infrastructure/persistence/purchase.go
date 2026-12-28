@@ -10,7 +10,8 @@ import (
 	"github.com/townseed/townseed/services/land/internal/domain"
 )
 
-const selectPurchase = "SELECT id::text, parcel_id::text, buyer_id, land_use, price, status, cancel_reason FROM parcel_purchases "
+const selectPurchase = `SELECT id::text, parcel_id::text, coalesce(buyer_id, ''), coalesce(seller_id, ''), land_use, price, status, cancel_reason,
+	transfer_version, awaiting FROM parcel_purchases `
 
 // purchaseOf は1件の購入を返す。なければErrPurchaseNotFoundを返す。
 func purchaseOf(rows pgx.Rows, err error) (domain.ParcelPurchase, error) {
@@ -32,8 +33,8 @@ func (t transaction) LockPurchase(ctx context.Context, id domain.PurchaseID) (do
 	return purchaseOf(t.tx.Query(ctx, selectPurchase+"WHERE id = $1 FOR UPDATE", id))
 }
 
-func (t transaction) FindPurchaseByKey(ctx context.Context, buyer domain.PlayerID, key string) (domain.ParcelPurchase, bool, error) {
-	purchase, err := purchaseOf(t.tx.Query(ctx, selectPurchase+"WHERE buyer_id = $1 AND idempotency_key = $2", buyer, key))
+func (t transaction) FindPurchaseByKey(ctx context.Context, requester domain.PlayerID, key string) (domain.ParcelPurchase, bool, error) {
+	purchase, err := purchaseOf(t.tx.Query(ctx, selectPurchase+"WHERE coalesce(buyer_id, seller_id) = $1 AND idempotency_key = $2", requester, key))
 	if errors.Is(err, domain.ErrPurchaseNotFound) {
 		return purchase, false, nil
 	}
@@ -41,7 +42,7 @@ func (t transaction) FindPurchaseByKey(ctx context.Context, buyer domain.PlayerI
 }
 
 func (t transaction) LockStalledPurchases(ctx context.Context, before time.Time, limit int) ([]domain.ParcelPurchase, error) {
-	rows, err := t.tx.Query(ctx, selectPurchase+`WHERE status IN ('pending', 'paying') AND requested_at <= $1
+	rows, err := t.tx.Query(ctx, selectPurchase+`WHERE status IN ('preparing', 'pending', 'paying') AND requested_at <= $1
 		ORDER BY requested_at LIMIT $2 FOR UPDATE SKIP LOCKED`, before, limit)
 	if err != nil {
 		return nil, err
@@ -50,13 +51,22 @@ func (t transaction) LockStalledPurchases(ctx context.Context, before time.Time,
 }
 
 func (t transaction) AddPurchase(ctx context.Context, p domain.ParcelPurchase, key string, requestedAt time.Time) error {
-	_, err := t.tx.Exec(ctx, `INSERT INTO parcel_purchases (id, parcel_id, buyer_id, land_use, idempotency_key, price, status, cancel_reason, requested_at)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`, p.ID, p.Parcel, p.Buyer, p.Use, key, p.Price, p.Status, p.CancelReason, requestedAt)
+	_, err := t.tx.Exec(ctx, `INSERT INTO parcel_purchases (id, parcel_id, buyer_id, seller_id, land_use, idempotency_key, price, status, cancel_reason, transfer_version, awaiting, requested_at)
+		VALUES ($1, $2, nullif($3, ''), nullif($4, ''), $5, $6, $7, $8, $9, $10, $11, $12)`,
+		p.ID, p.Parcel, p.Buyer, p.Seller, p.Use, key, p.Price, p.Status, p.CancelReason, p.Version, awaiting(p), requestedAt)
 	return err
 }
 
 func (t transaction) SavePurchase(ctx context.Context, p domain.ParcelPurchase, requestedAt time.Time) error {
-	_, err := t.tx.Exec(ctx, "UPDATE parcel_purchases SET status = $2, cancel_reason = $3, requested_at = $4 WHERE id = $1",
-		p.ID, p.Status, p.CancelReason, requestedAt)
+	_, err := t.tx.Exec(ctx, "UPDATE parcel_purchases SET status = $2, cancel_reason = $3, awaiting = $4, requested_at = $5 WHERE id = $1",
+		p.ID, p.Status, p.CancelReason, awaiting(p), requestedAt)
 	return err
+}
+
+// awaiting は、待っている相手がいないときに、nullではなく空の配列を返す。
+func awaiting(p domain.ParcelPurchase) []domain.User {
+	if p.Awaiting == nil {
+		return []domain.User{}
+	}
+	return p.Awaiting
 }

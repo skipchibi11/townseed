@@ -24,7 +24,7 @@ type Area = { x: number; y: number; width: number; height: number };
 
 /** 自分の区画から最も近い販売中の区画を選ぶ。その区画の地面の範囲を返す。 */
 export async function selectParcelForSale(page: Page): Promise<Area> {
-  const area = await selectParcel(page, (p) => p.price !== null);
+  const area = await selectParcel(page, (p) => p.ownership === "none" && p.price !== null);
   await expect(page.getByText("運営が販売している区画です")).toBeVisible();
   return area;
 }

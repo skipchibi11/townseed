@@ -24,12 +24,16 @@ type Store interface {
 
 type Tx interface {
 	MarkProcessed(ctx context.Context, eventID string) (bool, error)
-	// SaveParcel は、保存済みの版より新しい場合だけ区画の複製を更新する。
-	SaveParcel(ctx context.Context, parcel domain.Parcel, version int64) error
-	// FindParcel は、知らない区画ならErrParcelNotFoundを返す。
-	FindParcel(ctx context.Context, id domain.ParcelID) (domain.Parcel, error)
-	// AddField は、区画に畑があればfalseを返す。
+	// SaveParcel は、保存済みの版より新しい場合だけ区画の複製を更新し、更新したかを返す。
+	SaveParcel(ctx context.Context, parcel domain.Parcel) (bool, error)
+	// LockParcel は区画をロックして返す。知らない区画ならErrParcelNotFoundを返す。区画は畑より先にロックする。
+	LockParcel(ctx context.Context, id domain.ParcelID) (domain.Parcel, error)
+	// IsPlanted は、区画の畑をロックし、種の確保待ちか成長中の栽培があるかを返す。
+	IsPlanted(ctx context.Context, id domain.ParcelID) (bool, error)
+	// AddField は、区画に畑があればfalseを返す。撤去した畑があれば、同じIDと版のまま作り直す。
 	AddField(ctx context.Context, id domain.FieldID, parcel domain.ParcelID) (bool, error)
+	// RemoveField は、区画の畑を撤去して返す。なければErrFieldNotFoundを返す。
+	RemoveField(ctx context.Context, parcel domain.ParcelID) (domain.Field, error)
 	FindFieldByParcel(ctx context.Context, parcel domain.ParcelID) (domain.Field, error)
 	// LockField は畑をロックして返す。なければErrFieldNotFoundを返す。
 	LockField(ctx context.Context, id domain.FieldID) (domain.Field, error)
@@ -55,6 +59,9 @@ func NewService(store Store, now Clock, calendar domain.Calendar) *Service {
 	return &Service{store, now, calendar}
 }
 
+// Growth は、作物の成熟までに実際にかかるゲーム内の秒数を返す。
+func (s *Service) Growth(crop domain.Crop) domain.GameTime { return s.calendar.Work(crop.Growth()) }
+
 // GameTime は現在のゲーム内時間と、現実の1秒で進む秒数を返す。
 func (s *Service) GameTime() (domain.GameTime, int64) {
 	return s.calendar.At(s.now()), s.calendar.Rate
@@ -67,7 +74,7 @@ func (s *Service) ListFields(ctx context.Context, player domain.PlayerID) ([]dom
 // CreateField は区画に畑を作る。すでにあれば、その畑とfalseを返す。
 func (s *Service) CreateField(ctx context.Context, player domain.PlayerID, parcelID domain.ParcelID) (field domain.Field, created bool, err error) {
 	err = s.store.InTx(ctx, func(tx Tx) error {
-		parcel, err := tx.FindParcel(ctx, parcelID)
+		parcel, err := tx.LockParcel(ctx, parcelID)
 		if err != nil {
 			return err
 		}
@@ -91,7 +98,20 @@ type fieldUpdatedData struct {
 	Crop      *domain.CropID   `json:"crop"`
 	StartedAt *domain.GameTime `json:"startedAt"`
 	MaturesAt *domain.GameTime `json:"maturesAt"`
+	Removed   bool             `json:"removed,omitempty"`
 	Version   int64            `json:"version"`
+}
+
+// removeField は、所有者がいなくなった区画の畑を撤去する。
+func (s *Service) removeField(ctx context.Context, tx Tx, parcel domain.ParcelID) error {
+	field, err := tx.RemoveField(ctx, parcel)
+	if errors.Is(err, domain.ErrFieldNotFound) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	return s.announceField(ctx, tx, field)
 }
 
 // announceField は、全員の地図に見せる畑の様子を知らせる。畑はロック済みであること。
@@ -100,7 +120,7 @@ func (s *Service) announceField(ctx context.Context, tx Tx, field domain.Field) 
 	if err != nil {
 		return err
 	}
-	data := fieldUpdatedData{FieldID: field.ID, ParcelID: field.Parcel, Version: version}
+	data := fieldUpdatedData{FieldID: field.ID, ParcelID: field.Parcel, Removed: field.Removed, Version: version}
 	if p := field.Current; p != nil && p.Status == domain.Growing {
 		data.Crop, data.StartedAt, data.MaturesAt = &p.Crop, &p.StartedAt, &p.MaturesAt
 	}
@@ -197,13 +217,6 @@ func (s *Service) Harvest(ctx context.Context, player domain.PlayerID, id domain
 	return planting, err
 }
 
-type parcelOwnerChangedData struct {
-	ParcelID domain.ParcelID `json:"parcelId"`
-	OwnerID  domain.PlayerID `json:"ownerId"`
-	Use      string          `json:"use"`
-	Version  int64           `json:"version"`
-}
-
 type seedResultData struct {
 	PlantingID domain.PlantingID `json:"plantingId"`
 }
@@ -212,18 +225,15 @@ type seedResultData struct {
 func (s *Service) HandleEvent(ctx context.Context, event InboundEvent) error {
 	switch event.Type {
 	case "land.parcel_owner_changed.v1":
-		return handle(ctx, s, event, func(tx Tx, data parcelOwnerChangedData) error {
-			if data.OwnerID == "" {
-				return errors.New("ownerId is empty")
-			}
-			// 用途を加える前に発行された通知には、値がない。当時の区画はすべて農地
-			arable := data.Use == "" || data.Use == "farmland"
-			return tx.SaveParcel(ctx, domain.Parcel{ID: data.ParcelID, Cultivator: data.OwnerID, Arable: arable}, data.Version)
-		})
+		return handle(ctx, s, event, func(tx Tx, data parcelOwnerChangedData) error { return s.changeOwner(ctx, tx, data) })
+	case "land.transfer_requested.v1":
+		return handle(ctx, s, event, func(tx Tx, data transferData) error { return s.holdParcel(ctx, tx, data) })
+	case "land.transfer_cancelled.v1":
+		return handle(ctx, s, event, func(tx Tx, data transferData) error { return s.releaseParcel(ctx, tx, data) })
 	case "inventory.seed_consumed.v1":
 		return handle(ctx, s, event, func(tx Tx, data seedResultData) error {
 			return s.updatePlanting(ctx, tx, data.PlantingID, func(p *domain.Planting) error {
-				return p.ConfirmSeed(s.calendar.At(s.now()))
+				return p.ConfirmSeed(s.calendar.At(s.now()), s.calendar)
 			})
 		})
 	case "inventory.seed_rejected.v1":

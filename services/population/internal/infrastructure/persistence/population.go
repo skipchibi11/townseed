@@ -13,7 +13,7 @@ import (
 
 const (
 	selectDays = "SELECT date, population, wanted, bought, hours FROM days "
-	countOwned = "SELECT count(*) FROM owned_parcels"
+	countOwned = "SELECT count(*) FROM parcels WHERE owned"
 )
 
 func (s *Store) LastDays(ctx context.Context, limit int) ([]domain.Census, error) {
@@ -34,8 +34,9 @@ func (t transaction) CountOwnedParcels(ctx context.Context) (n int64, err error)
 	return n, err
 }
 
-func (t transaction) AddOwnedParcel(ctx context.Context, id domain.ParcelID) error {
-	_, err := t.tx.Exec(ctx, "INSERT INTO owned_parcels (id) VALUES ($1) ON CONFLICT DO NOTHING", id)
+func (t transaction) SaveParcel(ctx context.Context, id domain.ParcelID, owned bool, version int64) error {
+	_, err := t.tx.Exec(ctx, `INSERT INTO parcels (id, owned, version) VALUES ($1, $2, $3)
+		ON CONFLICT (id) DO UPDATE SET owned = excluded.owned, version = excluded.version WHERE parcels.version < excluded.version`, id, owned, version)
 	return err
 }
 

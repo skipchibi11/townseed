@@ -46,13 +46,21 @@ const orUndefined = (error: unknown) => {
   return undefined;
 };
 
+/** 終わった区画の売買の結果を表す。 */
+function purchaseResult({ status, cancelReason, selling }: ParcelPurchase & { selling: boolean }): string {
+  if (status !== "cancelled") return selling ? "区画を運営に売りました" : "区画を購入しました";
+  if (selling) return "区画を使っているため、売れませんでした。栽培や製造を終え、棚の商品を取り下げてください";
+  return cancelReason === "in_use" ? "区画が使用中のため、購入を取り消しました" : "代金を確保できず、区画の購入を取り消しました";
+}
+
 /** 街の状態を定期的に取得し、操作を提供する。 */
 export function useTown(api: Api, onUnauthorized: () => void) {
   const [town, setTown] = useState<Town | null>(null);
   const [message, setMessage] = useState("");
   const [busy, setBusy] = useState(false);
   const awaitingSeed = useRef(new Set<string>());
-  const purchases = useRef(new Map<string, ParcelPurchase>());
+  const purchases = useRef(new Map<string, ParcelPurchase & { selling: boolean }>());
+  const offered = useRef(new Set<string>());
   const keys = useRef(new Map<string, string>());
 
   const load = useCallback(async () => {
@@ -66,19 +74,26 @@ export function useTown(api: Api, onUnauthorized: () => void) {
       api.retail().catch(orUndefined),
       api.scenery().catch(orUndefined),
       api.population().catch(orUndefined),
-      Promise.all([...purchases.current.values()].map((p) => api.purchase(p.id).catch(() => p))),
+      Promise.all([...purchases.current.values()].map((p) => api.purchase(p.id).then((next) => ({ ...next, selling: p.selling }), () => p))),
     ]);
     return { parcels, stocks, crops, ...farm, account, production, retail, scenery, population, results };
   }, [api]);
 
   const apply = useCallback(({ results, ...data }: Awaited<ReturnType<typeof load>>) => {
     for (const purchase of results) {
-      if (purchase.status === "pending") continue;
-      // 支払い待ちの時点で、区画はすでに自分のものになっている
+      if (purchase.status === "preparing" || purchase.status === "pending") continue;
+      // 支払い待ちの時点で、所有者はすでに変わっている
       if (purchases.current.delete(purchase.id)) {
-        setMessage(purchase.status === "cancelled" ? "代金を確保できず、区画の購入を取り消しました" : "区画を購入しました");
+        setMessage(purchaseResult(purchase));
+        if (purchase.selling && purchase.status !== "cancelled") offered.current.delete(purchase.parcelId);
       }
     }
+    const mine = new Map(data.parcels.filter((p) => p.ownership === "mine").map((p) => [p.id, p]));
+    const buybacks = new Set([...purchases.current.values()].filter((p) => p.selling).map((p) => p.parcelId));
+    for (const id of offered.current) {
+      if (!mine.has(id) && !buybacks.has(id)) setMessage("売り出していた区画が売れました");
+    }
+    offered.current = new Set([...mine.values()].filter((p) => p.resale?.askingPrice != null).map((p) => p.id));
     const plantings = new Map(data.fields.flatMap((f) => (f.planting ? [[f.planting.id, f.planting.status]] : [])));
     for (const id of awaitingSeed.current) {
       if (!plantings.has(id)) setMessage("種が足りず、植えられませんでした");
@@ -144,10 +159,17 @@ export function useTown(api: Api, onUnauthorized: () => void) {
     placeDisplay: (shopId: string, display: Pick<Display, "shelf" | "item" | "unitPrice" | "quantity">) =>
       run(() => withKey(`display/${shopId}/${JSON.stringify(display)}`, (key) => api.placeDisplay(shopId, display, key)), "棚に並べています"),
     withdrawDisplay: (displayId: string) => run(() => api.withdrawDisplay(displayId), "取り下げを受け付けました"),
-    purchaseParcel: (parcelId: string, use: LandUse) =>
+    purchaseParcel: (parcelId: string, request: { use: LandUse } | { price: number }) =>
       run(async () => {
-        const purchase = await withKey(`parcel/${parcelId}/${use}`, (key) => api.purchaseParcel(parcelId, use, key));
-        purchases.current.set(purchase.id, purchase);
+        const purchase = await withKey(`parcel/${parcelId}/${JSON.stringify(request)}`, (key) => api.purchaseParcel(parcelId, request, key));
+        purchases.current.set(purchase.id, { ...purchase, selling: false });
       }, "区画の購入を受け付けました"),
+    offerParcel: (parcelId: string, price: number) => run(() => api.offerParcel(parcelId, price), "区画を売り出しました"),
+    withdrawParcel: (parcelId: string) => run(() => api.withdrawParcel(parcelId), "売り出しをやめました"),
+    sellToOperator: (parcelId: string) =>
+      run(async () => {
+        const purchase = await withKey(`buyback/${parcelId}`, (key) => api.sellToOperator(parcelId, key));
+        purchases.current.set(purchase.id, { ...purchase, selling: true });
+      }, "区画の売却を受け付けました"),
   };
 }

@@ -180,9 +180,9 @@ func TestProduction(t *testing.T) {
 	p.deliver("wallet.hold_settled", workshop)
 
 	p.deliver("inventory.issue_completed", run)
-	p.now = p.now.Add(3*time.Hour - time.Second)
+	p.now = p.now.Add(90*time.Minute - time.Second)
 	p.finish(0)
-	if body := p.expectRun("alice", run, "in_progress"); body["completesAt"] != 3*86400.0 || body["output"] != 6.0 {
+	if body := p.expectRun("alice", run, "in_progress"); body["completesAt"] != 1.5*86400 || body["output"] != 6.0 {
 		t.Fatalf("run = %v", body)
 	}
 	p.now = p.now.Add(time.Second)
@@ -359,7 +359,7 @@ func TestFinishAfterDowntime(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	p.now = p.now.Add(time.Hour)
+	p.now = p.now.Add(30 * time.Minute)
 	p.finish(runs / 2)
 	p.now = p.now.Add(100 * time.Hour)
 

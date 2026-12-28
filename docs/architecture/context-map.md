@@ -2,7 +2,7 @@
 
 矢印は情報の流れ（上流から下流）を表す。「将来像」の関係は見通しであり、着手時に見直す。
 
-## 現在（Phase 4まで）
+## 現在（Phase 5の土地の売却まで）
 
 ```mermaid
 flowchart LR
@@ -14,7 +14,10 @@ flowchart LR
     Farm <-->|"種の消費、収穫物の入庫"| Inventory
     Market <-->|"引当、移転"| Inventory
     Market <-->|"代金の確保、支払い"| Wallet
-    Land <-->|"土地代の支払い"| Wallet
+    Land <-->|"土地代の支払い、買い取り"| Wallet
+    Land <-->|"売買中の区画の停止"| Farm
+    Land <-->|"売買中の区画の停止"| Production
+    Land <-->|"売買中の区画の停止"| Shop
     Land -->|land.parcel_owner_changed| Production
     Production <-->|"設置代の支払い"| Wallet
     Production <-->|"材料の出庫、完成品の入庫"| Inventory
@@ -86,13 +89,14 @@ flowchart LR
 | Player → Land、Inventory、Wallet | 公表された言語 | 登録の事実だけを通知し、付与する内容は受信側が決める |
 | Land → Farm | 公表された言語 | Farmは「所有者」を「耕作できるプレイヤー」に、用途を「畑を作れるか」に読み替える。将来の賃貸でもFarmの概念は変わらない |
 | Farm ↔ Inventory | 公表された言語 | Farmの「作物」をInventoryの「品目」に変換する |
-| Land → Wallet | 顧客・供給者 | Landは区画の購入を、Walletの汎用的な確保と支払いに変換する |
+| Land → Wallet | 顧客・供給者 | Landは区画の購入を、Walletの汎用的な確保と支払いに、運営の買い取りを、運営からの支払いに変換する |
+| Land ↔ Farm、Production、Shop | 顧客・供給者 | Landは売買の間、区画を止めるよう依頼する。何を「使用中」とするかは各サービスが決め、使用中かどうかだけを答える（[ADR 0017](../adr/0017-land-resale.md)） |
 | Land → Production、Shop | 公表された言語 | ProductionとShopは用途を「設備を設置できるか」に読み替える。追加前に決まった所有者は、Landがもう一度知らせる（[ADR 0011](../adr/0011-announce-existing-owners.md)） |
 | Production → Inventory、Wallet | 顧客・供給者 | Productionは設置を汎用的な確保と支払いに、製造を汎用的な出庫と入庫に変換する |
 | Shop → Inventory、Wallet | 顧客・供給者 | Shopは陳列を汎用的な引当に、住民への販売を代金の確保、引当からの出庫、支払いに変換する（[ADR 0012](../adr/0012-shop-sales.md)、[ADR 0016](../adr/0016-residents-purchases.md)） |
 | Population → Shop | 顧客・供給者 | Populationは需要を品目と数に変換して依頼する。どの棚から買うかはShopが決め、買えた数だけを答える（[ADR 0016](../adr/0016-residents-purchases.md)） |
 | Market → Inventory、Wallet | 顧客・供給者 | Marketが必要とする操作を、InventoryとWalletが汎用的な引当・確保として提供する |
-| Land → Population | 公表された言語 | Populationは、所有者のいる区画の数だけを人口の上限に読み替え、所有者は保存しない |
+| Land → Population | 公表された言語 | Populationは、所有者のいる区画の数だけを人口の上限に読み替える。運営が買い取った区画は数えず、所有者は保存しない |
 | Population → Wallet | 顧客・供給者 | Populationは人口から1日の金額と残高の上限を計算し、Walletの汎用的な発行に変換する（[ADR 0015](../adr/0015-residents-account.md)） |
 | Farm、Production、Shop → Town | 公表された言語 | 外から見える様子だけを知らせる。Townは、作物やレシピの規則を持たない（[ADR 0014](../adr/0014-town-scenery.md)） |
 | Population → Town | 公表された言語 | Populationは人口だけを知らせる。Townは、それを道の景観の段階に読み替える（[ADR 0013](../adr/0013-population-and-town.md)） |

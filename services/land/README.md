@@ -2,6 +2,8 @@
 
 区画と所有権を担当します。`player.registered` を受けて初期区画を付与し、`land.parcel_owner_changed` を発行します。運営が持つ区画の購入も、用途（農地か商工業地）を選んで受け付け、代金の確保と支払いを [Walletに依頼](../../docs/adr/0007-wallet-commands.md) します。
 
+購入した区画は、価格を付けてほかのプレイヤーに売るか、運営に買い取ってもらえます。Farm、Production、Shopに区画を止めてもらってから代金と所有者を動かし、使用中なら取り消します（[ADR 0017](../../docs/adr/0017-land-resale.md)）。30秒たっても結果が届かない依頼は、同じIDで再送します。
+
 - API: [contracts/openapi/land.yaml](../../contracts/openapi/land.yaml)
 - イベント: [contracts/events](../../contracts/events/README.md)
 - 所有データ: [データ所有権](../../docs/architecture/data-ownership.md)

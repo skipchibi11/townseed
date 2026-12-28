@@ -4,6 +4,8 @@
 
 店舗のIDを代金の確保のIDに、陳列のIDを引当のIDに、販売のIDを住民の代金の確保と出庫のIDに使います。Populationから買い物の依頼が届くと、街全体で安い棚から順に売り、代金を確保できた数を答えます。30秒たっても結果が届かない依頼は、同じIDで再送します。
 
+店舗の所有者は、区画の複製から決めます。区画が売買されている間は設置と陳列を断り、運営が買い取った区画の店舗は撤去します（[ADR 0017](../../docs/adr/0017-land-resale.md)）。
+
 - API: [contracts/openapi/shop.yaml](../../contracts/openapi/shop.yaml)
 - イベント: [contracts/events](../../contracts/events/README.md)
 - 所有データ: [データ所有権](../../docs/architecture/data-ownership.md)

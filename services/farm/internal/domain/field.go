@@ -10,6 +10,7 @@ var (
 	ErrPlantingNotFound = errors.New("planting is not found")
 	ErrNotCultivator    = errors.New("player does not cultivate this parcel")
 	ErrNotFarmland      = errors.New("parcel is not farmland")
+	ErrInTransfer       = errors.New("parcel is being transferred")
 	ErrFieldOccupied    = errors.New("field already has a planting")
 	ErrNotMature        = errors.New("planting is not mature")
 )
@@ -48,6 +49,8 @@ type Field struct {
 	ID         FieldID
 	Parcel     ParcelID
 	Cultivator PlayerID
+	InTransfer bool      // 売買の手続きのために止めているか
+	Removed    bool      // 撤去したか
 	Current    *Planting // 進行中の栽培。なければnil
 }
 
@@ -55,6 +58,12 @@ type Field struct {
 func (f *Field) RequestPlanting(player PlayerID, id PlantingID, crop Crop) error {
 	if f.Cultivator != player {
 		return ErrNotCultivator
+	}
+	if f.Removed {
+		return ErrFieldNotFound
+	}
+	if f.InTransfer {
+		return ErrInTransfer
 	}
 	if f.Current != nil {
 		return ErrFieldOccupied
@@ -64,7 +73,7 @@ func (f *Field) RequestPlanting(player PlayerID, id PlantingID, crop Crop) error
 }
 
 // ConfirmSeed は種を確保できた栽培の成長を始める。
-func (p *Planting) ConfirmSeed(now GameTime) error {
+func (p *Planting) ConfirmSeed(now GameTime, calendar Calendar) error {
 	if p.Status != AwaitingSeed {
 		return nil // すでに結果が決まっている
 	}
@@ -74,7 +83,7 @@ func (p *Planting) ConfirmSeed(now GameTime) error {
 	}
 	p.Status = Growing
 	p.StartedAt = now
-	p.MaturesAt = now + GameTime(crop.GrowthDays)*Day
+	p.MaturesAt = now + calendar.Work(crop.Growth())
 	return nil
 }
 

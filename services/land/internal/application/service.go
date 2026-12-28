@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"strings"
 	"time"
 
 	"github.com/townseed/townseed/services/land/internal/domain"
@@ -28,15 +29,15 @@ type Tx interface {
 	SaveStarterGrant(ctx context.Context, parcel domain.Parcel) error
 	// LockParcel は区画をロックして返す。なければErrParcelNotFoundを返す。
 	LockParcel(ctx context.Context, id domain.ParcelID) (domain.Parcel, error)
-	SaveParcelOwner(ctx context.Context, parcel domain.Parcel) error
-	// FindPurchaseByKey は、キーが未使用ならfalseを返す。
-	FindPurchaseByKey(ctx context.Context, buyer domain.PlayerID, key string) (domain.ParcelPurchase, bool, error)
+	SaveParcel(ctx context.Context, parcel domain.Parcel) error
+	// FindPurchaseByKey は、申し込んだプレイヤーのキーが未使用ならfalseを返す。
+	FindPurchaseByKey(ctx context.Context, requester domain.PlayerID, key string) (domain.ParcelPurchase, bool, error)
 	// LockPurchase は、なければErrPurchaseNotFoundを返す。
 	LockPurchase(ctx context.Context, id domain.PurchaseID) (domain.ParcelPurchase, error)
 	// LockStalledPurchases は、最後の依頼がbefore以前で終わっていない購入を古い順に返す。
 	LockStalledPurchases(ctx context.Context, before time.Time, limit int) ([]domain.ParcelPurchase, error)
 	AddPurchase(ctx context.Context, purchase domain.ParcelPurchase, key string, requestedAt time.Time) error
-	// SavePurchase は状態と、Walletへ最後に依頼した時刻を保存する。
+	// SavePurchase は状態と、最後に依頼した時刻を保存する。
 	SavePurchase(ctx context.Context, purchase domain.ParcelPurchase, requestedAt time.Time) error
 	AppendEvent(ctx context.Context, event Event) error
 }
@@ -58,9 +59,10 @@ type registeredData struct {
 
 type parcelOwnerChangedData struct {
 	ParcelID domain.ParcelID `json:"parcelId"`
-	OwnerID  domain.PlayerID `json:"ownerId"`
-	Use      domain.LandUse  `json:"use"`
-	Version  int64           `json:"version"`
+	// 所有者がいなくなった場合は、OwnerIDとUseがnilになる
+	OwnerID *domain.PlayerID `json:"ownerId"`
+	Use     *domain.LandUse  `json:"use"`
+	Version int64            `json:"version"`
 }
 
 // HandleEvent は他サービスのイベントを処理する。関係のない種類は無視する。
@@ -73,9 +75,14 @@ func (s *Service) HandleEvent(ctx context.Context, event InboundEvent) error {
 			}
 			return s.grantStarterParcel(ctx, tx, data.PlayerID)
 		})
+	case "farm.transfer_checked.v1", "production.transfer_checked.v1", "shop.transfer_checked.v1":
+		user, _, _ := strings.Cut(event.Type, ".")
+		return handle(ctx, s, event, func(tx Tx, data transferCheckedData) error {
+			return s.checkParcel(ctx, tx, domain.User(user), data)
+		})
 	case "wallet.hold_placed.v1":
 		return handle(ctx, s, event, func(tx Tx, data holdData) error {
-			return s.handOverParcel(ctx, tx, data.HoldID)
+			return s.fundsHeld(ctx, tx, data.HoldID)
 		})
 	case "wallet.hold_rejected.v1":
 		return handle(ctx, s, event, func(tx Tx, data holdRejectedData) error {
@@ -84,6 +91,10 @@ func (s *Service) HandleEvent(ctx context.Context, event InboundEvent) error {
 	case "wallet.hold_settled.v1":
 		return handle(ctx, s, event, func(tx Tx, data holdData) error {
 			return s.completePurchase(ctx, tx, data.HoldID)
+		})
+	case "wallet.payout_completed.v1":
+		return handle(ctx, s, event, func(tx Tx, data payoutData) error {
+			return s.completePurchase(ctx, tx, data.PayoutID)
 		})
 	}
 	return nil
@@ -121,6 +132,10 @@ func (s *Service) grantStarterParcel(ctx context.Context, tx Tx, player domain.P
 }
 
 func (s *Service) announceOwner(ctx context.Context, tx Tx, parcel domain.Parcel) error {
+	data := parcelOwnerChangedData{ParcelID: parcel.ID, Version: parcel.Version}
+	if parcel.Owner != "" {
+		data.OwnerID, data.Use = &parcel.Owner, &parcel.Use
+	}
 	return tx.AppendEvent(ctx, newEvent(ctx, s.now(), "land.parcel_owner_changed.v1", string(parcel.ID),
-		parcelOwnerChangedData{parcel.ID, parcel.Owner, parcel.Use, parcel.Version}))
+		data))
 }

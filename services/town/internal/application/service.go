@@ -15,6 +15,7 @@ type Field struct {
 	Crop      *string `json:"crop"`
 	StartedAt *int64  `json:"startedAt"`
 	MaturesAt *int64  `json:"maturesAt"`
+	Removed   bool    `json:"removed,omitempty"` // 撤去したか
 	Version   int64   `json:"version"`
 }
 
@@ -22,6 +23,7 @@ type Field struct {
 type Workshop struct {
 	Parcel  string `json:"parcelId"`
 	Working bool   `json:"working"`
+	Removed bool   `json:"removed,omitempty"` // 撤去したか
 	Version int64  `json:"version"`
 }
 
@@ -29,7 +31,8 @@ type Workshop struct {
 type Shop struct {
 	Parcel  string `json:"parcelId"`
 	Stocked bool   `json:"stocked"`
-	Visits  int64  `json:"visits"` // 住民が買い物に来た回数の合計
+	Visits  int64  `json:"visits"`            // 住民が買い物に来た回数の合計
+	Removed bool   `json:"removed,omitempty"` // 撤去したか
 	Version int64  `json:"version"`
 }
 

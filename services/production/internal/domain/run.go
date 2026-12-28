@@ -51,7 +51,7 @@ func (w Workshop) StartRun(id RunID, player PlayerID, recipe Recipe, batches int
 }
 
 // MaterialsIssued は、すべての材料を使えた製造を始める。
-func (r *Run) MaterialsIssued(now GameTime) (bool, error) {
+func (r *Run) MaterialsIssued(now GameTime, calendar Calendar) (bool, error) {
 	recipe, err := FindRecipe(r.Recipe)
 	if err != nil {
 		return false, err
@@ -59,7 +59,7 @@ func (r *Run) MaterialsIssued(now GameTime) (bool, error) {
 	changed, err := advance(&r.Status, RunAwaitingMaterials, RunInProgress, RunStoring, RunCompleted)
 	if changed {
 		r.StartedAt = now
-		r.CompletesAt = now + GameTime(recipe.Days*r.Batches)*Day
+		r.CompletesAt = now + calendar.Work(recipe.Duration*GameTime(r.Batches))
 	}
 	return changed, err
 }

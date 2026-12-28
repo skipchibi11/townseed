@@ -9,22 +9,22 @@ import (
 	"github.com/townseed/townseed/services/land/internal/domain"
 )
 
-const parcelColumns = "id, x, y, terrain, starter, coalesce(owner_id, ''), coalesce(land_use, ''), version"
+const parcelColumns = "id, x, y, terrain, starter, coalesce(owner_id, ''), coalesce(land_use, ''), version, coalesce(asking_price, 0)"
 
 func scanParcel(row pgx.CollectableRow) (p domain.Parcel, err error) {
-	err = row.Scan(&p.ID, &p.X, &p.Y, &p.Terrain, &p.Starter, &p.Owner, &p.Use, &p.Version)
+	err = row.Scan(&p.ID, &p.X, &p.Y, &p.Terrain, &p.Starter, &p.Owner, &p.Use, &p.Version, &p.AskingPrice)
 	return p, err
 }
 
 func (s *Store) ListParcels(ctx context.Context) ([]domain.Parcel, error) {
 	rows, err := s.pool.Query(ctx, "SELECT "+parcelColumns+`,
-		EXISTS (SELECT 1 FROM parcel_purchases WHERE parcel_id = parcels.id AND status = 'pending')
+		EXISTS (SELECT 1 FROM parcel_purchases WHERE parcel_id = parcels.id AND status IN ('preparing', 'pending'))
 		FROM parcels ORDER BY y, x`)
 	if err != nil {
 		return nil, err
 	}
 	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (p domain.Parcel, err error) {
-		err = row.Scan(&p.ID, &p.X, &p.Y, &p.Terrain, &p.Starter, &p.Owner, &p.Use, &p.Version, &p.InPurchase)
+		err = row.Scan(&p.ID, &p.X, &p.Y, &p.Terrain, &p.Starter, &p.Owner, &p.Use, &p.Version, &p.AskingPrice, &p.InPurchase)
 		return p, err
 	})
 }
@@ -51,15 +51,16 @@ func (t transaction) LockFreeStarterParcel(ctx context.Context) (domain.Parcel, 
 }
 
 func (t transaction) SaveStarterGrant(ctx context.Context, parcel domain.Parcel) error {
-	if err := t.SaveParcelOwner(ctx, parcel); err != nil {
+	if err := t.SaveParcel(ctx, parcel); err != nil {
 		return err
 	}
 	_, err := t.tx.Exec(ctx, "INSERT INTO starter_grants (player_id, parcel_id) VALUES ($1, $2)", parcel.Owner, parcel.ID)
 	return err
 }
 
-func (t transaction) SaveParcelOwner(ctx context.Context, parcel domain.Parcel) error {
-	_, err := t.tx.Exec(ctx, "UPDATE parcels SET owner_id = $2, land_use = $3, version = $4 WHERE id = $1", parcel.ID, parcel.Owner, parcel.Use, parcel.Version)
+func (t transaction) SaveParcel(ctx context.Context, parcel domain.Parcel) error {
+	_, err := t.tx.Exec(ctx, `UPDATE parcels SET owner_id = nullif($2, ''), land_use = nullif($3, ''), version = $4, asking_price = nullif($5::bigint, 0)
+		WHERE id = $1`, parcel.ID, parcel.Owner, parcel.Use, parcel.Version, parcel.AskingPrice)
 	return err
 }
 
@@ -76,6 +77,6 @@ func (t transaction) LockParcel(ctx context.Context, id domain.ParcelID) (domain
 		return parcel, err
 	}
 	// ロックを待つ間に変わった可能性があるため、ロックした後に読む
-	err = t.tx.QueryRow(ctx, "SELECT EXISTS (SELECT 1 FROM parcel_purchases WHERE parcel_id = $1 AND status = 'pending')", id).Scan(&parcel.InPurchase)
+	err = t.tx.QueryRow(ctx, "SELECT EXISTS (SELECT 1 FROM parcel_purchases WHERE parcel_id = $1 AND status IN ('preparing', 'pending'))", id).Scan(&parcel.InPurchase)
 	return parcel, err
 }

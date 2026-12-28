@@ -1,0 +1,72 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "farm.transfer_checked.v1",
+  "description": "land.transfer_requestedへの答え。inUseがfalseなら、取り消しか所有者の変更まで区画を止めている",
+  "type": "object",
+  "required": [
+    "eventId",
+    "eventType",
+    "occurredAt",
+    "aggregateId",
+    "correlationId",
+    "data"
+  ],
+  "properties": {
+    "eventId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "eventType": {
+      "const": "farm.transfer_checked.v1"
+    },
+    "occurredAt": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "aggregateId": {
+      "type": "string"
+    },
+    "correlationId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "data": {
+      "type": "object",
+      "required": [
+        "purchaseId",
+        "parcelId",
+        "inUse"
+      ],
+      "properties": {
+        "purchaseId": {
+          "type": "string",
+          "description": "区画の購入ID",
+          "format": "uuid"
+        },
+        "parcelId": {
+          "type": "string",
+          "description": "区画ID",
+          "format": "uuid"
+        },
+        "inUse": {
+          "type": "boolean",
+          "description": "栽培中か"
+        }
+      }
+    }
+  },
+  "examples": [
+    {
+      "eventId": "0199f6c2-0000-7000-8000-00000000000a",
+      "eventType": "farm.transfer_checked.v1",
+      "occurredAt": "2026-12-26T13:00:00Z",
+      "aggregateId": "0199f6c2-0000-7000-8000-000000000001",
+      "correlationId": "0199f6c2-0000-7000-8000-00000000000b",
+      "data": {
+        "purchaseId": "0199f6c2-0000-7000-8000-00000000000c",
+        "parcelId": "0199f6c2-0000-7000-8000-000000000001",
+        "inUse": false
+      }
+    }
+  ]
+}

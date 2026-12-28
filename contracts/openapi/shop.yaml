@@ -69,7 +69,7 @@ paths:
         "403": { $ref: "#/components/responses/Error" }
         # parcel_not_found。購入の直後は届いていないことがある
         "404": { $ref: "#/components/responses/Error" }
-        # not_business、shop_exists
+        # not_business、shop_exists、parcel_in_transfer（売買の手続き中）
         "409": { $ref: "#/components/responses/Error" }
         # idempotency_key_reused
         "422": { $ref: "#/components/responses/Error" }
@@ -107,7 +107,7 @@ paths:
         "403": { $ref: "#/components/responses/Error" }
         # shop_not_found
         "404": { $ref: "#/components/responses/Error" }
-        # shop_not_ready、shelf_occupied
+        # shop_not_ready、shelf_occupied、parcel_in_transfer（売買の手続き中）
         "409": { $ref: "#/components/responses/Error" }
         # unknown_goods、invalid_display、price_too_high、idempotency_key_reused
         "422": { $ref: "#/components/responses/Error" }

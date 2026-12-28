@@ -70,7 +70,7 @@ paths:
         "403": { $ref: "#/components/responses/Error" }
         # parcel_not_found。付与の直後は届いていないことがある
         "404": { $ref: "#/components/responses/Error" }
-        # not_farmland
+        # not_farmland、parcel_in_transfer（売買の手続き中）
         "409": { $ref: "#/components/responses/Error" }
   /v1/fields/{id}/plantings:
     post:
@@ -103,7 +103,7 @@ paths:
         "403": { $ref: "#/components/responses/Error" }
         # field_not_found
         "404": { $ref: "#/components/responses/Error" }
-        # field_occupied
+        # field_occupied、parcel_in_transfer（売買の手続き中）
         "409": { $ref: "#/components/responses/Error" }
         # unknown_crop、idempotency_key_reused
         "422": { $ref: "#/components/responses/Error" }
@@ -178,10 +178,10 @@ components:
     CropId: { type: string, enum: [carrot, potato, tomato, wheat, strawberry] }
     Crop:
       type: object
-      required: [id, growthDays, produce, seeds]
+      required: [id, growthSeconds, produce, seeds]
       properties:
         id: { $ref: "#/components/schemas/CropId" }
-        growthDays: { type: integer, description: 成熟までのゲーム内日数 }
+        growthSeconds: { type: integer, format: int64, minimum: 1, description: 成熟までのゲーム内の秒数 }
         produce: { type: integer, description: 収穫物の数 }
         seeds: { type: integer, description: 収穫時に得られる種の数 }
     GameTime:

@@ -13,13 +13,6 @@ import (
 
 // 店舗のIDを代金の確保のIDに、陳列のIDを引当のIDに、販売のIDを、住民の代金の確保と出庫のIDに使う。
 
-type parcelOwnerChangedData struct {
-	ParcelID domain.ParcelID `json:"parcelId"`
-	OwnerID  domain.PlayerID `json:"ownerId"`
-	Use      string          `json:"use"`
-	Version  int64           `json:"version"`
-}
-
 type payerData struct {
 	Kind string `json:"kind"`
 }
@@ -94,12 +87,11 @@ type purchaseCompletedData struct {
 func (s *Service) HandleEvent(ctx context.Context, event InboundEvent) error {
 	switch event.Type {
 	case "land.parcel_owner_changed.v1":
-		return handle(ctx, s, event, func(tx Tx, data parcelOwnerChangedData) error {
-			if data.OwnerID == "" {
-				return errors.New("ownerId is empty")
-			}
-			return tx.SaveParcel(ctx, domain.Parcel{ID: data.ParcelID, Owner: data.OwnerID, Business: data.Use == "business"}, data.Version)
-		})
+		return handle(ctx, s, event, func(tx Tx, data parcelOwnerChangedData) error { return s.changeOwner(ctx, tx, data) })
+	case "land.transfer_requested.v1":
+		return handle(ctx, s, event, func(tx Tx, data transferData) error { return s.holdParcel(ctx, tx, data) })
+	case "land.transfer_cancelled.v1":
+		return handle(ctx, s, event, func(tx Tx, data transferData) error { return s.releaseParcel(ctx, tx, data) })
 	case "wallet.hold_placed.v1":
 		return handle(ctx, s, event, func(tx Tx, data holdData) error {
 			if err := s.updateShop(ctx, tx, domain.ShopID(data.HoldID), (*domain.Shop).FundsHeld); err != nil {

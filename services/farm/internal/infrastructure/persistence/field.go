@@ -17,7 +17,7 @@ func (s *Store) ListFields(ctx context.Context, cultivator domain.PlayerID) ([]d
 		FROM fields f
 		JOIN parcels p ON p.id = f.parcel_id
 		LEFT JOIN plantings g ON g.field_id = f.id AND g.status IN ('awaiting_seed', 'growing')
-		WHERE p.cultivator_id = $1
+		WHERE p.cultivator_id = $1 AND NOT f.removed
 		ORDER BY f.id`, cultivator)
 	if err != nil {
 		return nil, err
@@ -42,22 +42,46 @@ func (s *Store) ListFields(ctx context.Context, cultivator domain.PlayerID) ([]d
 	})
 }
 
-func (t transaction) SaveParcel(ctx context.Context, parcel domain.Parcel, version int64) error {
-	_, err := t.tx.Exec(ctx, `INSERT INTO parcels (id, cultivator_id, arable, version) VALUES ($1, $2, $3, $4)
-		ON CONFLICT (id) DO UPDATE SET cultivator_id = excluded.cultivator_id, arable = excluded.arable, version = excluded.version
-		WHERE parcels.version < excluded.version`, parcel.ID, parcel.Cultivator, parcel.Arable, version)
-	return err
+func (t transaction) SaveParcel(ctx context.Context, p domain.Parcel) (bool, error) {
+	tag, err := t.tx.Exec(ctx, `INSERT INTO parcels (id, cultivator_id, arable, transfer_id, version) VALUES ($1, $2, $3, nullif($4, '')::uuid, $5)
+		ON CONFLICT (id) DO UPDATE SET cultivator_id = excluded.cultivator_id, arable = excluded.arable,
+			transfer_id = excluded.transfer_id, version = excluded.version
+		WHERE parcels.version < excluded.version`, p.ID, p.Cultivator, p.Arable, p.Transfer, p.Version)
+	return tag.RowsAffected() == 1, err
 }
 
-func (t transaction) FindParcel(ctx context.Context, id domain.ParcelID) (domain.Parcel, error) {
-	parcel := domain.Parcel{ID: id}
-	err := t.tx.QueryRow(ctx, "SELECT cultivator_id, arable FROM parcels WHERE id = $1", id).Scan(&parcel.Cultivator, &parcel.Arable)
-	return parcel, notFoundAs(err, domain.ErrParcelNotFound)
+func (t transaction) LockParcel(ctx context.Context, id domain.ParcelID) (domain.Parcel, error) {
+	p := domain.Parcel{ID: id}
+	err := t.tx.QueryRow(ctx, "SELECT cultivator_id, arable, coalesce(transfer_id::text, ''), version FROM parcels WHERE id = $1 FOR UPDATE", id).
+		Scan(&p.Cultivator, &p.Arable, &p.Transfer, &p.Version)
+	return p, notFoundAs(err, domain.ErrParcelNotFound)
+}
+
+func (t transaction) IsPlanted(ctx context.Context, id domain.ParcelID) (bool, error) {
+	field, err := t.FindFieldByParcel(ctx, id)
+	if errors.Is(err, domain.ErrFieldNotFound) {
+		return false, nil
+	}
+	return field.Current != nil, err
 }
 
 func (t transaction) AddField(ctx context.Context, id domain.FieldID, parcel domain.ParcelID) (bool, error) {
-	tag, err := t.tx.Exec(ctx, "INSERT INTO fields (id, parcel_id) VALUES ($1, $2) ON CONFLICT (parcel_id) DO NOTHING", id, parcel)
+	tag, err := t.tx.Exec(ctx, `INSERT INTO fields (id, parcel_id) VALUES ($1, $2)
+		ON CONFLICT (parcel_id) DO UPDATE SET removed = false WHERE fields.removed`, id, parcel)
 	return tag.RowsAffected() == 1, err
+}
+
+func (t transaction) RemoveField(ctx context.Context, parcel domain.ParcelID) (domain.Field, error) {
+	field, err := t.FindFieldByParcel(ctx, parcel)
+	if err != nil {
+		return field, err
+	}
+	if field.Removed {
+		return field, domain.ErrFieldNotFound
+	}
+	field.Removed = true
+	_, err = t.tx.Exec(ctx, "UPDATE fields SET removed = true WHERE id = $1", field.ID)
+	return field, err
 }
 
 func (t transaction) FindFieldByParcel(ctx context.Context, parcel domain.ParcelID) (domain.Field, error) {
@@ -70,12 +94,14 @@ func (t transaction) FindFieldByParcel(ctx context.Context, parcel domain.Parcel
 
 func (t transaction) LockField(ctx context.Context, id domain.FieldID) (domain.Field, error) {
 	field := domain.Field{ID: id}
-	err := t.tx.QueryRow(ctx, `SELECT f.parcel_id, p.cultivator_id FROM fields f JOIN parcels p ON p.id = f.parcel_id
-		WHERE f.id = $1 FOR UPDATE OF f`, id).Scan(&field.Parcel, &field.Cultivator)
-	if err != nil {
+	if err := t.tx.QueryRow(ctx, "SELECT parcel_id, removed FROM fields WHERE id = $1 FOR UPDATE", id).Scan(&field.Parcel, &field.Removed); err != nil {
 		return field, notFoundAs(err, domain.ErrFieldNotFound)
 	}
-	// ロックを待つ間に変わった可能性があるため、ロックした後に読む
+	// ロックを待つ間に変わった可能性があるため、所有者も栽培も、ロックした後に読む
+	if err := t.tx.QueryRow(ctx, "SELECT cultivator_id, transfer_id IS NOT NULL FROM parcels WHERE id = $1", field.Parcel).
+		Scan(&field.Cultivator, &field.InTransfer); err != nil {
+		return field, err
+	}
 	planting, err := scanPlanting(t.tx.QueryRow(ctx, "SELECT "+plantingColumns+
 		" FROM plantings WHERE field_id = $1 AND status IN ('awaiting_seed', 'growing')", id))
 	if errors.Is(err, pgx.ErrNoRows) {

@@ -30,7 +30,7 @@ type land struct {
 
 func newLand(t *testing.T) *land {
 	pool := openDatabase(t, "parcel_purchases, starter_grants, outbox, processed_events")
-	if _, err := pool.Exec(t.Context(), "UPDATE parcels SET owner_id = NULL, land_use = NULL, version = 0"); err != nil {
+	if _, err := pool.Exec(t.Context(), "UPDATE parcels SET owner_id = NULL, land_use = NULL, asking_price = NULL, version = 0"); err != nil {
 		t.Fatal(err)
 	}
 	l := &land{T: t, pool: pool, now: time.Date(2026, 12, 27, 0, 0, 0, 0, time.UTC)}

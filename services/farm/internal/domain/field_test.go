@@ -47,32 +47,46 @@ func TestPlantingLifecycle(t *testing.T) {
 	if _, err := field.Harvest("alice", 100*Day); !errors.Is(err, ErrNotMature) {
 		t.Fatalf("harvest while awaiting seed: %v", err)
 	}
-	if err := field.Current.ConfirmSeed(Day); err != nil {
+	if err := field.Current.ConfirmSeed(Day, Calendar{Rate: 24}); err != nil {
 		t.Fatal(err)
 	}
 	// 遅れて届いた結果で、成長中の栽培を変えない
 	field.Current.RejectSeed()
-	if err := field.Current.ConfirmSeed(3 * Day); err != nil || field.Current.MaturesAt != 6*Day {
+	if err := field.Current.ConfirmSeed(3*Day, Calendar{Rate: 24}); err != nil || field.Current.MaturesAt != 4*Day {
 		t.Fatalf("late confirmation: %+v, %v", field.Current, err)
 	}
-	if _, err := field.Harvest("alice", 6*Day-1); !errors.Is(err, ErrNotMature) {
+	if _, err := field.Harvest("alice", 4*Day-1); !errors.Is(err, ErrNotMature) {
 		t.Fatalf("harvest one second early: %v", err)
 	}
-	if _, err := field.Harvest("bob", 6*Day); !errors.Is(err, ErrNotCultivator) {
+	if _, err := field.Harvest("bob", 4*Day); !errors.Is(err, ErrNotCultivator) {
 		t.Fatalf("harvest by another player: %v", err)
 	}
-	if crop, err := field.Harvest("alice", 6*Day); err != nil || crop != wheat {
+	if crop, err := field.Harvest("alice", 4*Day); err != nil || crop != wheat {
 		t.Fatalf("got %+v, %v", crop, err)
 	}
-	if _, err := field.Harvest("alice", 6*Day); !errors.Is(err, ErrNotMature) {
+	if _, err := field.Harvest("alice", 4*Day); !errors.Is(err, ErrNotMature) {
 		t.Fatalf("second harvest: %v", err)
 	}
 }
 
 func TestCropsCanBeReplanted(t *testing.T) {
 	for _, crop := range Crops() {
-		if crop.Seeds < 1 || crop.Produce < 1 || crop.GrowthDays < 2 || crop.GrowthDays > 7 {
+		if crop.Seeds < 1 || crop.Produce < 1 || crop.GrowthDays < 1 || crop.GrowthDays > 4 {
 			t.Errorf("%+v breaks the agreed rules", crop)
 		}
+	}
+}
+
+func TestWorkIsShortenedToTheLimit(t *testing.T) {
+	limited := Calendar{Rate: 24, MaxWorkSeconds: 60}
+	for _, crop := range Crops() {
+		p := Planting{Crop: crop.ID, Status: AwaitingSeed}
+		if err := p.ConfirmSeed(Day, limited); err != nil || p.MaturesAt != Day+60*24 {
+			t.Errorf("%s: %+v, %v", crop.ID, p, err)
+		}
+	}
+	// 上限より短いものは延ばさない
+	if got := limited.Work(100); got != 100 {
+		t.Errorf("got %d", got)
 	}
 }

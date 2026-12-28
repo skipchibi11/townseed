@@ -198,14 +198,18 @@ export function flowersOnly(variant: number): number {
   return 6 + (variant % 4);
 }
 
+/** 売り出し中の札。木や設備と重ならないよう、手前の角に立てる。 */
+export function paintSaleSign(c: Dots) {
+  stamp(c, saleSign, CX, TILE_TOP + 29);
+}
+
 /** 地面の上の物。自分の区画（mine）は柵で囲む。地面は、人が手前のマスに隠れないよう、paintGroundで別に描く。 */
 export function paintTile(c: Dots, look: Exclude<TileLook, "business">, crop: CropId | undefined, variant: number, mine = false) {
   if (look === "water") return paintWater(c, variant);
   if (look === "grass") return paintMeadow(c, variant);
   if (look === "sale") {
     paintMeadow(c, variant);
-    stamp(c, saleSign, CX, TILE_TOP + 29); // 木と重ならないよう、手前の角に立てる
-    return;
+    return paintSaleSign(c);
   }
 
   if (mine) fence(c);

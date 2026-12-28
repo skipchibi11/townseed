@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "land.parcel_owner_changed.v1",
-  "description": "区画の所有者が変わった。versionは区画ごとに増え、古い通知を見分けるために使う",
+  "description": "区画の所有者が変わった。運営が買い取り、所有者がいなくなった場合はownerIdとuseがnullになる。versionは区画ごとに増え、古い通知を見分けるために使う",
   "type": "object",
   "required": [
     "eventId",
@@ -44,8 +44,11 @@
           "format": "uuid"
         },
         "ownerId": {
-          "type": "string",
-          "description": "プレイヤーID",
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "プレイヤーID。所有者がいなければnull",
           "minLength": 1,
           "maxLength": 128
         },
@@ -55,11 +58,15 @@
           "minimum": 1
         },
         "use": {
-          "type": "string",
-          "description": "用途。農地か商工業地。ない場合は農地とみなす",
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "用途。農地か商工業地。所有者がいなければnull。項目がない場合は農地とみなす",
           "enum": [
             "farmland",
-            "business"
+            "business",
+            null
           ]
         }
       }
@@ -77,6 +84,19 @@
         "ownerId": "alice",
         "version": 1,
         "use": "farmland"
+      }
+    },
+    {
+      "eventId": "0199f6c2-0000-7000-8000-00000000000a",
+      "eventType": "land.parcel_owner_changed.v1",
+      "occurredAt": "2026-12-26T13:00:00Z",
+      "aggregateId": "0199f6c2-0000-7000-8000-000000000001",
+      "correlationId": "0199f6c2-0000-7000-8000-00000000000b",
+      "data": {
+        "parcelId": "0199f6c2-0000-7000-8000-000000000001",
+        "ownerId": null,
+        "version": 5,
+        "use": null
       }
     }
   ]

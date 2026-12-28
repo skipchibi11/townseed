@@ -2,7 +2,7 @@ openapi: 3.1.0
 info:
   title: Townseed Land API
   version: 1.0.0
-  description: 区画と所有権。初期区画はplayer.registeredを受けて付与し、販売用の区画は代金と引き換えに渡す。
+  description: 区画と所有権。初期区画はplayer.registeredを受けて付与し、販売用の区画は代金と引き換えに渡す。購入した区画は、ほかのプレイヤーか運営に売れる。
 servers:
   - url: http://127.0.0.1:8083
     description: ローカル環境
@@ -24,7 +24,10 @@ paths:
   /v1/parcels/{id}/purchases:
     post:
       operationId: purchaseParcel
-      summary: 運営が持つ区画の購入を受け付ける。代金を確保できると所有者になり、できなければ取り消される
+      summary: 運営が販売する区画か、ほかのプレイヤーが売り出した区画の購入を受け付ける
+      description: |
+        運営が販売する区画では用途（use）を、売り出し中の区画では画面に表示した価格（price）を指定する。
+        代金を確保できると所有者になる。残高が足りないか、売り出し中の区画が使用中なら取り消される。
       parameters:
         - { name: id, in: path, required: true, description: 区画のID, schema: { type: string, format: uuid } }
         - { name: Idempotency-Key, in: header, required: true, schema: { type: string, format: uuid } }
@@ -35,9 +38,9 @@ paths:
             schema:
               type: object
               additionalProperties: false
-              required: [use]
               properties:
                 use: { $ref: "#/components/schemas/LandUse" }
+                price: { type: integer, format: int64, minimum: 1, description: 売り出し中の区画の、買い手が見た価格 }
       responses:
         "202":
           description: 受け付けた。同じキーの再送には最初の購入を返す
@@ -50,14 +53,90 @@ paths:
         "401": { $ref: "#/components/responses/Error" }
         # parcel_not_found
         "404": { $ref: "#/components/responses/Error" }
-        # parcel_owned、parcel_not_for_sale、parcel_in_purchase
+        # parcel_owned（自分の区画か、売り出していない）、parcel_not_for_sale、parcel_in_purchase、price_changed
         "409": { $ref: "#/components/responses/Error" }
         # unknown_land_use、idempotency_key_reused
+        "422": { $ref: "#/components/responses/Error" }
+  /v1/parcels/{id}/asking-price:
+    parameters:
+      - { name: id, in: path, required: true, description: 区画のID, schema: { type: string, format: uuid } }
+    put:
+      operationId: offerParcel
+      summary: 自分の区画に価格を付けて売り出す。売り出し中なら価格を変える
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [price]
+              properties:
+                price: { type: integer, format: int64, minimum: 1 }
+      responses:
+        "200":
+          description: 売り出した区画
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Parcel" }
+        # invalid_request
+        "400": { $ref: "#/components/responses/Error" }
+        # unauthenticated
+        "401": { $ref: "#/components/responses/Error" }
+        # not_owner
+        "403": { $ref: "#/components/responses/Error" }
+        # parcel_not_found
+        "404": { $ref: "#/components/responses/Error" }
+        # parcel_not_sellable（初期区画）、parcel_in_purchase
+        "409": { $ref: "#/components/responses/Error" }
+        # invalid_price
+        "422": { $ref: "#/components/responses/Error" }
+    delete:
+      operationId: withdrawParcel
+      summary: 売り出しを取り下げる。売り出していなければ何もしない
+      responses:
+        "200":
+          description: 取り下げた区画
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Parcel" }
+        # unauthenticated
+        "401": { $ref: "#/components/responses/Error" }
+        # not_owner
+        "403": { $ref: "#/components/responses/Error" }
+        # parcel_not_found
+        "404": { $ref: "#/components/responses/Error" }
+        # parcel_not_sellable（初期区画）、parcel_in_purchase
+        "409": { $ref: "#/components/responses/Error" }
+  /v1/parcels/{id}/buybacks:
+    post:
+      operationId: requestBuyback
+      summary: 自分の区画の、運営による買い取りを受け付ける。使用中なら取り消される。設備は撤去し、区画は販売中に戻る
+      parameters:
+        - { name: id, in: path, required: true, description: 区画のID, schema: { type: string, format: uuid } }
+        - { name: Idempotency-Key, in: header, required: true, schema: { type: string, format: uuid } }
+      responses:
+        "202":
+          description: 受け付けた。同じキーの再送には最初の買い取りを返す
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ParcelPurchase" }
+        # idempotency_key_required
+        "400": { $ref: "#/components/responses/Error" }
+        # unauthenticated
+        "401": { $ref: "#/components/responses/Error" }
+        # not_owner
+        "403": { $ref: "#/components/responses/Error" }
+        # parcel_not_found
+        "404": { $ref: "#/components/responses/Error" }
+        # parcel_not_sellable（初期区画）、parcel_in_purchase
+        "409": { $ref: "#/components/responses/Error" }
+        # idempotency_key_reused
         "422": { $ref: "#/components/responses/Error" }
   /v1/purchases/{id}:
     get:
       operationId: getPurchase
-      summary: 自分の区画の購入の進行状態
+      summary: 自分が申し込んだ、区画の購入か運営の買い取りの進行状態
       parameters:
         - { name: id, in: path, required: true, description: 購入のID, schema: { type: string, format: uuid } }
       responses:
@@ -121,10 +200,10 @@ components:
     LandUse:
       type: string
       enum: [farmland, business]
-      description: 農地か商工業地。所有者が決まるときに付き、後から変えられない
+      description: 農地か商工業地。運営から購入するときに付き、所有者がいる間は変えられない
     Parcel:
       type: object
-      required: [id, x, y, terrain, ownership, use, price]
+      required: [id, x, y, terrain, ownership, use, price, resale]
       properties:
         id: { type: string, format: uuid }
         x: { type: integer }
@@ -141,7 +220,17 @@ components:
           type: [integer, "null"]
           format: int64
           minimum: 1
-          description: 運営の販売価格（シード）。今は購入できない区画ではnull
+          description: 運営の販売価格か、ほかのプレイヤーの売り出し価格（シード）。呼び出したプレイヤーが今は購入できない区画ではnull
+        resale:
+          description: 自分の区画を売るための情報。ほかの区画と、売れない初期区画ではnull
+          oneOf:
+            - type: object
+              required: [askingPrice, buybackPrice, inProgress]
+              properties:
+                askingPrice: { type: [integer, "null"], format: int64, minimum: 1, description: 売り出し価格。売り出していなければnull }
+                buybackPrice: { type: integer, format: int64, minimum: 1, description: 運営の買い取り価格 }
+                inProgress: { type: boolean, description: 売買の手続き中か }
+            - type: "null"
     ParcelPurchase:
       type: object
       required: [id, parcelId, use, price, status, cancelReason]
@@ -149,9 +238,9 @@ components:
         id: { type: string, format: uuid }
         parcelId: { type: string, format: uuid }
         use: { $ref: "#/components/schemas/LandUse" }
-        price: { type: integer, format: int64, minimum: 1, description: 受け付けた時点の販売価格 }
+        price: { type: integer, format: int64, minimum: 1, description: 受け付けた時点の価格 }
         status:
           type: string
-          enum: [pending, paying, completed, cancelled]
-          description: 代金の確保待ち、支払い待ち（区画はすでに自分のもの）、完了、取り消し
-        cancelReason: { type: [string, "null"], enum: [insufficient_funds, account_not_found, null], description: 取り消した理由。取り消しでなければnull }
+          enum: [preparing, pending, paying, completed, cancelled]
+          description: 使用中でないことの確認待ち、代金の確保待ち、支払い待ち（所有者はすでに変わった）、完了、取り消し
+        cancelReason: { type: [string, "null"], enum: [insufficient_funds, account_not_found, in_use, null], description: 取り消した理由。取り消しでなければnull }

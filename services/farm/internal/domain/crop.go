@@ -12,12 +12,15 @@ type Crop struct {
 
 // 種を1つ以上返すため、市場がなくても栽培を続けられる。
 var crops = []Crop{
-	{ID: "carrot", GrowthDays: 2, Produce: 3, Seeds: 1},
-	{ID: "potato", GrowthDays: 3, Produce: 5, Seeds: 1},
-	{ID: "tomato", GrowthDays: 4, Produce: 7, Seeds: 1},
-	{ID: "wheat", GrowthDays: 5, Produce: 9, Seeds: 1},
-	{ID: "strawberry", GrowthDays: 7, Produce: 13, Seeds: 1},
+	{ID: "carrot", GrowthDays: 1, Produce: 3, Seeds: 1},
+	{ID: "potato", GrowthDays: 2, Produce: 5, Seeds: 1},
+	{ID: "tomato", GrowthDays: 2, Produce: 7, Seeds: 1},
+	{ID: "wheat", GrowthDays: 3, Produce: 9, Seeds: 1},
+	{ID: "strawberry", GrowthDays: 4, Produce: 13, Seeds: 1},
 }
+
+// Growth は、成熟までのゲーム内の秒数を返す。
+func (c Crop) Growth() GameTime { return GameTime(c.GrowthDays) * Day }
 
 // Crops はすべての作物を、成長の早い順に返す。
 func Crops() []Crop { return append([]Crop(nil), crops...) }

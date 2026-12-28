@@ -24,10 +24,10 @@ func compose(args ...string) (string, error) {
 	return strings.TrimSpace(string(output)), nil
 }
 
-// TestMain は、すべてのテストが動かした後の口座と台帳、製造と販売の記録、街の様子、人口の記録を照合する。
+// TestMain は、すべてのテストが動かした後の口座と台帳、製造と販売の記録、街の様子、人口の記録、土地の売買を照合する。
 func TestMain(m *testing.M) {
 	code := m.Run()
-	for name, check := range map[string]func() error{"ledger": checkLedger, "facilities": checkFacilities, "scenery": checkScenery, "population": checkPopulation} {
+	for name, check := range map[string]func() error{"ledger": checkLedger, "facilities": checkFacilities, "scenery": checkScenery, "population": checkPopulation, "land": checkLand} {
 		if err := check(); err != nil {
 			fmt.Printf("FAIL: %s: %v\n", name, err)
 			code = 1
@@ -112,7 +112,7 @@ func checkFacilities() error {
 func checkScenery() error {
 	for what, pair := range map[string][2]string{
 		"畑": {"farm", `SELECT f.parcel_id, p.crop, p.started_at, p.matures_at, f.version FROM fields f
-			LEFT JOIN plantings p ON p.field_id = f.id AND p.status = 'growing' ORDER BY 1`},
+			LEFT JOIN plantings p ON p.field_id = f.id AND p.status = 'growing' WHERE NOT f.removed ORDER BY 1`},
 		"加工場": {"production", `SELECT parcel_id, EXISTS (SELECT 1 FROM runs WHERE workshop_id = w.id AND status IN ('in_progress', 'storing')), version
 			FROM workshops w WHERE status IN ('paying', 'ready') ORDER BY 1`},
 		"店舗": {"shop", `SELECT parcel_id, EXISTS (SELECT 1 FROM displays WHERE shop_id = s.id AND status IN ('open', 'withdrawing')),
@@ -121,9 +121,9 @@ func checkScenery() error {
 		"人口": {"population", "SELECT population, date + 1 FROM days ORDER BY date DESC LIMIT 1"},
 	} {
 		copied := map[string]string{
-			"畑":   "SELECT parcel_id, crop, started_at, matures_at, version FROM fields ORDER BY 1",
-			"加工場": "SELECT parcel_id, working, version FROM workshops ORDER BY 1",
-			"店舗":  "SELECT parcel_id, stocked, visits, version FROM shops ORDER BY 1",
+			"畑":   "SELECT parcel_id, crop, started_at, matures_at, version FROM fields WHERE NOT removed ORDER BY 1",
+			"加工場": "SELECT parcel_id, working, version FROM workshops WHERE NOT removed ORDER BY 1",
+			"店舗":  "SELECT parcel_id, stocked, visits, version FROM shops WHERE NOT removed ORDER BY 1",
 			"人口":  "SELECT population, version FROM population",
 		}[what]
 		var want, got string

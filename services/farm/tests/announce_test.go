@@ -75,14 +75,14 @@ func TestAnnounceFields(t *testing.T) {
 	planting := post(202, plantings, `{"crop":"wheat"}`)
 	expect(1, `"crop":null|null`) // 種の確認中は、まだ何も植わっていない
 	send("inventory.seed_consumed.v1", `{"plantingId":%q}`, planting)
-	expect(2, `"crop":"wheat"|432000`)
-	now = epoch.Add(5 * time.Hour)
+	expect(2, `"crop":"wheat"|259200`)
+	now = epoch.Add(3 * time.Hour)
 	for range 2 {
 		post(200, "/v1/plantings/"+planting+"/harvest", "")
 	}
 	expect(3, `"crop":null|null`)
 	send("inventory.seed_consumed.v1", `{"plantingId":%q}`, post(202, plantings, `{"crop":"carrot"}`))
-	expect(4, `"crop":"carrot"|604800`)
+	expect(4, `"crop":"carrot"|345600`)
 
 	// 後から加わったTownへの再通知は、通常の通知と同じ形になる
 	before, sent := last()

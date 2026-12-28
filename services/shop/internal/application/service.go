@@ -31,13 +31,17 @@ type Store interface {
 // Tx の処理は、互いに待ち合わないように、必ず陳列、販売、買い物、店舗の順にロックする。
 type Tx interface {
 	MarkProcessed(ctx context.Context, eventID string) (bool, error)
-	// SaveParcel は、保存済みの版より新しい場合だけ区画の複製を更新する。
-	SaveParcel(ctx context.Context, parcel domain.Parcel, version int64) error
+	// SaveParcel は、保存済みの版より新しい場合だけ区画の複製を更新し、更新したかを返す。
+	SaveParcel(ctx context.Context, parcel domain.Parcel) (bool, error)
 	// LockParcel は区画をロックして返す。知らない区画ならErrParcelNotFoundを返す。
 	LockParcel(ctx context.Context, id domain.ParcelID) (domain.Parcel, error)
+	// IsParcelInUse は、区画の店舗をロックし、設置の途中か、棚に商品があるかを返す。
+	IsParcelInUse(ctx context.Context, id domain.ParcelID) (bool, error)
 
 	// HasShop は、設置中のものを含め、区画に店舗があるかを返す。
 	HasShop(ctx context.Context, parcel domain.ParcelID) (bool, error)
+	// RemoveShop は、区画の店舗を撤去してIDを返す。なければErrShopNotFoundを返す。
+	RemoveShop(ctx context.Context, parcel domain.ParcelID) (domain.ShopID, error)
 	// FindShopByKey は、キーが未使用ならErrShopNotFoundを返す。
 	FindShopByKey(ctx context.Context, player domain.PlayerID, key string) (domain.Shop, error)
 	// LockShop は店舗をロックして返す。なければErrShopNotFoundを返す。
@@ -97,6 +101,7 @@ type ShopView struct {
 	Parcel  domain.ParcelID `json:"parcelId"`
 	Stocked bool            `json:"stocked"`
 	Visits  int64           `json:"visits"` // 住民が買い物に来た回数の合計
+	Removed bool            `json:"removed,omitempty"`
 	Version int64           `json:"version"`
 }
 

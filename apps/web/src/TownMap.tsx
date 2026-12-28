@@ -5,7 +5,8 @@ import type { MapShop } from "./residents";
 import type { TownScene } from "./TownScene";
 
 /** mineは、自分の区画か。 */
-export type Tile = { id: string; x: number; y: number; look: TileLook; mine?: boolean; crop?: CropId; facilities?: Facilities };
+/** offeredは、所有者が売り出しているか。 */
+export type Tile = { id: string; x: number; y: number; look: TileLook; mine?: boolean; offered?: boolean; crop?: CropId; facilities?: Facilities };
 
 /** walkersは、道を歩く住民の数。stageは、道の景観の段階。取得できない間はundefined。 */
 type Props = { tiles: Tile[]; shops: MapShop[]; walkers: number; stage: Stage | undefined; selected: string | null; onSelect: (id: string) => void };

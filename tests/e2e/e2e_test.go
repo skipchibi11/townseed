@@ -224,7 +224,7 @@ func TestWalletCommands(t *testing.T) {
 		}
 	}
 	command("wallet.hold_requested.v1", object{
-		"payerId": "dev-" + name, "payee": object{"kind": "operator"}, "amount": 400, "purpose": "parcel_purchase",
+		"payerId": "dev-" + name, "payee": object{"kind": "operator"}, "amount": 400, "purpose": "test_hold",
 	})
 	eventually(t, "funds held", account(1000, 400))
 	command("wallet.settlement_requested.v1", object{})

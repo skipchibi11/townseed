@@ -80,9 +80,13 @@
           ],
           "description": "成熟するゲーム内時間（起点からの秒数）。作物がなければnull"
         },
+        "removed": {
+          "type": "boolean",
+          "description": "畑を撤去したか。ない場合はfalseとみなす"
+        },
         "version": {
           "type": "integer",
-          "description": "畑ごとに増える版。古い通知を見分けるために使う",
+          "description": "区画ごとに増える版。撤去して作り直しても続きから数える。古い通知を見分けるために使う",
           "minimum": 1
         }
       }
@@ -102,6 +106,22 @@
         "startedAt": 86400,
         "maturesAt": 518400,
         "version": 2
+      }
+    },
+    {
+      "eventId": "0199f6c2-0000-7000-8000-00000000000a",
+      "eventType": "farm.field_updated.v1",
+      "occurredAt": "2026-12-26T13:00:00Z",
+      "aggregateId": "0199f6c2-0000-7000-8000-000000000003",
+      "correlationId": "0199f6c2-0000-7000-8000-00000000000b",
+      "data": {
+        "fieldId": "0199f6c2-0000-7000-8000-000000000003",
+        "parcelId": "0199f6c2-0000-7000-8000-000000000001",
+        "crop": null,
+        "startedAt": null,
+        "maturesAt": null,
+        "removed": true,
+        "version": 3
       }
     }
   ]

@@ -18,6 +18,13 @@ func TestEventContracts(t *testing.T) {
 		"wallet/hold_placed":          func() any { return &holdData{} },
 		"wallet/hold_rejected":        func() any { return &holdRejectedData{} },
 		"wallet/hold_settled":         func() any { return &holdData{} },
+		"wallet/payout_requested":     func() any { return &payoutRequestedData{} },
+		"wallet/payout_completed":     func() any { return &payoutData{} },
+		"land/transfer_requested":     func() any { return &transferData{} },
+		"land/transfer_cancelled":     func() any { return &transferData{} },
+		"farm/transfer_checked":       func() any { return &transferCheckedData{} },
+		"production/transfer_checked": func() any { return &transferCheckedData{} },
+		"shop/transfer_checked":       func() any { return &transferCheckedData{} },
 	} {
 		t.Run(name, func(t *testing.T) {
 			file, err := os.ReadFile("../../../../contracts/events/" + name + ".v1.schema.json")
@@ -29,8 +36,8 @@ func TestEventContracts(t *testing.T) {
 				t.Fatalf("schema has no examples: %v", err)
 			}
 			for _, example := range schema.Examples {
-				if bytes.Contains(example.Data, []byte(`"kind": "player"`)) {
-					continue // Landが依頼するのは運営への支払いだけ
+				if bytes.Contains(example.Data, []byte(`"payer"`)) {
+					continue // 住民の支払いは依頼しない
 				}
 				data := newData()
 				decoder := json.NewDecoder(bytes.NewReader(example.Data))

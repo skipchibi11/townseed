@@ -6,7 +6,7 @@ import { lookCount, paintResident, type Pose, RESIDENT_H, RESIDENT_W } from "./r
 import { type MapShop, type Resident, Residents } from "./residents";
 import { type Point, roadTiles, toView } from "./streets";
 import {
-  ART_H, type Dots, flowersOnly, fountainFrames, hasBench, hasFountain, hasLamp, paintArrow, paintBench, paintBusiness, paintFountain, paintGround, paintLamp, paintMarker, paintRail, paintRoad, paintTile,
+  ART_H, type Dots, flowersOnly, fountainFrames, hasBench, hasFountain, hasLamp, paintArrow, paintBench, paintBusiness, paintFountain, paintGround, paintLamp, paintMarker, paintRail, paintRoad, paintSaleSign, paintTile,
   TILE_H, TILE_TOP, TILE_W, tileVariant,
 } from "./tileArt";
 
@@ -226,7 +226,7 @@ export class TownScene extends Phaser.Scene {
     this.cameras.main.setZoom(ZOOMS[this.zoomIndex]!).centerOn(this.center.x, this.center.y);
   }
 
-  private tileTexture({ x, y, look, mine = false, crop, facilities }: Tile, owned: Set<string>): string {
+  private tileTexture({ x, y, look, mine = false, offered = false, crop, facilities }: Tile, owned: Set<string>): string {
     let variant = tileVariant(x, y);
     // 畑や設備が木に隠れないようにする
     if ((look === "grass" || look === "sale") && [-1, 0, 1].some((dx) => [-1, 0, 1].some((dy) => owned.has(`${x + dx},${y + dy}`)))) {
@@ -234,9 +234,15 @@ export class TownScene extends Phaser.Scene {
     }
     if (look === "business") {
       const { workshop, shop } = facilities ?? {};
-      return this.texture(`business-${workshop ?? ""}-${shop ?? ""}-${mine}`, TILE_W, ART_H, (dots) => paintBusiness(dots, { workshop, shop }, mine));
+      return this.texture(`business-${workshop ?? ""}-${shop ?? ""}-${mine}-${offered}`, TILE_W, ART_H, (dots) => {
+        paintBusiness(dots, { workshop, shop }, mine);
+        if (offered) paintSaleSign(dots);
+      });
     }
-    return this.texture(`${look}-${crop ?? ""}-${variant}-${mine}`, TILE_W, ART_H, (dots) => paintTile(dots, look, crop, variant, mine));
+    return this.texture(`${look}-${crop ?? ""}-${variant}-${mine}-${offered}`, TILE_W, ART_H, (dots) => {
+      paintTile(dots, look, crop, variant, mine);
+      if (offered) paintSaleSign(dots);
+    });
   }
 
   private texture(key: string, width: number, height: number, paint: (dots: Dots) => void): string {

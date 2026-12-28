@@ -12,6 +12,20 @@ const Day GameTime = 24 * 60 * 60
 type Calendar struct {
 	Epoch time.Time // ゲーム内の起点に対応する現実時刻
 	Rate  int64     // 現実の1秒で進むゲーム内の秒数
+
+	// MaxWorkSeconds は、栽培と製造にかかる現実の秒数の上限。0なら上限はない。動作確認を早く終えるために使う。
+	MaxWorkSeconds int64
+}
+
+// MaxWork は、栽培と製造にかかるゲーム内の秒数の上限を返す。0なら上限はない。
+func (c Calendar) MaxWork() GameTime { return GameTime(c.MaxWorkSeconds * c.Rate) }
+
+// Work は、栽培か製造に実際にかかるゲーム内の秒数を返す。
+func (c Calendar) Work(standard GameTime) GameTime {
+	if limit := c.MaxWork(); limit > 0 {
+		return min(standard, limit)
+	}
+	return standard
 }
 
 // At は現実時刻に対応するゲーム内時間を返す。起点より前は0とする。

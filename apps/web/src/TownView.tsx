@@ -50,12 +50,13 @@ export function TownView({ api, player, onLogout, onUnauthorized }: Props) {
   const tiles = useMemo<Tile[]>(() => {
     const fields = new Map((JSON.parse(looks) as [string, Tile["look"], Tile["crop"]][]).map(([id, look, crop]) => [id, { look, crop }]));
     const businesses = new Map(JSON.parse(facilities) as [string, Tile["facilities"]][]);
-    return (parcels ?? []).map(({ id, x, y, terrain, ownership, use, price }) => {
+    return (parcels ?? []).map(({ id, x, y, terrain, ownership, use, price, resale }) => {
       if (terrain === "water") return { id, x, y, look: "water" };
       if (ownership === "none") return { id, x, y, look: price === null ? "grass" : "sale" };
       const mine = ownership === "mine";
-      if (use === "business") return { id, x, y, mine, look: "business", facilities: businesses.get(id) };
-      return { id, x, y, mine, look: "owned", ...fields.get(id) };
+      const offered = price !== null || (resale?.askingPrice ?? null) !== null;
+      if (use === "business") return { id, x, y, mine, offered, look: "business", facilities: businesses.get(id) };
+      return { id, x, y, mine, offered, look: "owned", ...fields.get(id) };
     });
   }, [parcels, looks, facilities]);
 

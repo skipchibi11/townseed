@@ -24,7 +24,7 @@ func registered(player string) application.InboundEvent {
 
 func TestStarterParcelGrant(t *testing.T) {
 	pool := openDatabase(t, "parcel_purchases, starter_grants, outbox, processed_events")
-	if _, err := pool.Exec(t.Context(), "UPDATE parcels SET owner_id = NULL, land_use = NULL, version = 0"); err != nil {
+	if _, err := pool.Exec(t.Context(), "UPDATE parcels SET owner_id = NULL, land_use = NULL, asking_price = NULL, version = 0"); err != nil {
 		t.Fatal(err)
 	}
 	service := application.NewService(persistence.NewStore(pool), time.Now)

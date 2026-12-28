@@ -20,7 +20,7 @@ type recipeBody struct {
 	ID          domain.ItemID    `json:"id"`
 	Ingredients []ingredientBody `json:"ingredients"`
 	Output      int64            `json:"output"`
-	Days        int64            `json:"days"`
+	Duration    domain.GameTime  `json:"seconds"`
 }
 
 type workshopBody struct {
@@ -94,12 +94,16 @@ func (h handler) listRecipes(w http.ResponseWriter, _ *http.Request, _ string) {
 	recipes := domain.Recipes()
 	body := make([]recipeBody, len(recipes))
 	for i, recipe := range recipes {
-		body[i] = recipeBody{ID: recipe.Item, Output: recipe.Output, Days: recipe.Days}
+		body[i] = recipeBody{ID: recipe.Item, Output: recipe.Output, Duration: recipe.Duration}
 		for _, ingredient := range recipe.Ingredients {
 			body[i].Ingredients = append(body[i].Ingredients, ingredientBody(ingredient))
 		}
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"recipes": body})
+	var maxSeconds *domain.GameTime
+	if limit := h.service.MaxWork(); limit > 0 {
+		maxSeconds = &limit
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"recipes": body, "maxSeconds": maxSeconds})
 }
 
 func (h handler) listWorkshops(w http.ResponseWriter, r *http.Request, playerID string) {
@@ -205,6 +209,7 @@ func (h handler) fail(w http.ResponseWriter, r *http.Request, err error) {
 		{domain.ErrRunNotFound, http.StatusNotFound, "run_not_found", "製造が見つかりません"},
 		{domain.ErrNotOwner, http.StatusForbidden, "not_owner", "自分の区画と加工場だけを使えます"},
 		{domain.ErrNotBusiness, http.StatusConflict, "not_business", "加工場は商工業地にだけ設置できます"},
+		{domain.ErrInTransfer, http.StatusConflict, "parcel_in_transfer", "この区画は売買の手続き中です"},
 		{domain.ErrWorkshopExists, http.StatusConflict, "workshop_exists", "この区画にはすでに加工場があります"},
 		{domain.ErrWorkshopNotReady, http.StatusConflict, "workshop_not_ready", "この加工場はまだ使えません"},
 		{domain.ErrWorkshopBusy, http.StatusConflict, "workshop_busy", "この加工場ではすでに製造しています"},

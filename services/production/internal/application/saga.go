@@ -11,13 +11,6 @@ import (
 
 // 加工場のIDを代金の確保のIDに、製造のIDを材料の出庫と完成品の入庫のIDに使う。
 
-type parcelOwnerChangedData struct {
-	ParcelID domain.ParcelID `json:"parcelId"`
-	OwnerID  domain.PlayerID `json:"ownerId"`
-	Use      string          `json:"use"`
-	Version  int64           `json:"version"`
-}
-
 type payeeData struct {
 	Kind string `json:"kind"`
 }
@@ -74,12 +67,11 @@ type receiptData struct {
 func (s *Service) HandleEvent(ctx context.Context, event InboundEvent) error {
 	switch event.Type {
 	case "land.parcel_owner_changed.v1":
-		return handle(ctx, s, event, func(tx Tx, data parcelOwnerChangedData) error {
-			if data.OwnerID == "" {
-				return errors.New("ownerId is empty")
-			}
-			return tx.SaveParcel(ctx, domain.Parcel{ID: data.ParcelID, Owner: data.OwnerID, Business: data.Use == "business"}, data.Version)
-		})
+		return handle(ctx, s, event, func(tx Tx, data parcelOwnerChangedData) error { return s.changeOwner(ctx, tx, data) })
+	case "land.transfer_requested.v1":
+		return handle(ctx, s, event, func(tx Tx, data transferData) error { return s.holdParcel(ctx, tx, data) })
+	case "land.transfer_cancelled.v1":
+		return handle(ctx, s, event, func(tx Tx, data transferData) error { return s.releaseParcel(ctx, tx, data) })
 	case "wallet.hold_placed.v1":
 		return handle(ctx, s, event, func(tx Tx, data holdData) error {
 			return s.updateWorkshop(ctx, tx, data.HoldID, (*domain.Workshop).FundsHeld)
@@ -94,7 +86,7 @@ func (s *Service) HandleEvent(ctx context.Context, event InboundEvent) error {
 		})
 	case "inventory.issue_completed.v1":
 		return handle(ctx, s, event, func(tx Tx, data issueData) error {
-			return s.updateRun(ctx, tx, data.IssueID, func(r *domain.Run) (bool, error) { return r.MaterialsIssued(s.calendar.At(s.now())) })
+			return s.updateRun(ctx, tx, data.IssueID, func(r *domain.Run) (bool, error) { return r.MaterialsIssued(s.calendar.At(s.now()), s.calendar) })
 		})
 	case "inventory.issue_rejected.v1":
 		return handle(ctx, s, event, func(tx Tx, data issueRejectedData) error {

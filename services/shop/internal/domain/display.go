@@ -53,6 +53,9 @@ func (s Shop) Place(id DisplayID, player PlayerID, shelf int64, item ItemID, uni
 	if s.Status != ShopPaying && s.Status != ShopReady {
 		return Display{}, ErrShopNotReady
 	}
+	if s.InTransfer {
+		return Display{}, ErrInTransfer
+	}
 	g, err := findGoods(item)
 	if err != nil {
 		return Display{}, err

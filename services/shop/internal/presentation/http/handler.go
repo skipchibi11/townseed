@@ -197,6 +197,7 @@ func (h handler) fail(w http.ResponseWriter, r *http.Request, err error) {
 		{domain.ErrDisplayNotFound, http.StatusNotFound, "display_not_found", "棚の商品が見つかりません"},
 		{domain.ErrNotOwner, http.StatusForbidden, "not_owner", "自分の区画と店舗だけを使えます"},
 		{domain.ErrNotBusiness, http.StatusConflict, "not_business", "店舗は商工業地にだけ設置できます"},
+		{domain.ErrInTransfer, http.StatusConflict, "parcel_in_transfer", "この区画は売買の手続き中です"},
 		{domain.ErrShopExists, http.StatusConflict, "shop_exists", "この区画にはすでに店舗があります"},
 		{domain.ErrShopNotReady, http.StatusConflict, "shop_not_ready", "この店舗はまだ使えません"},
 		{domain.ErrShelfOccupied, http.StatusConflict, "shelf_occupied", "この棚にはすでに商品があります"},

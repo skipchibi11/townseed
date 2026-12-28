@@ -14,7 +14,7 @@ type (
 	ParcelID string
 	PlayerID string
 	Terrain  string
-	// LandUse は、所有者が決まるときに選ぶ使い方。後から変えられない。
+	// LandUse は、運営から購入するときに選ぶ使い方。所有者がいる間は変えられない。
 	LandUse string
 )
 
@@ -37,7 +37,8 @@ type Parcel struct {
 	Use     LandUse // 所有者がいなければ空
 	Version int64
 
-	InPurchase bool // 購入の手続き中か
+	AskingPrice Money // 所有者が付けた売り出し価格。売り出していなければ0
+	InPurchase  bool  // 購入の手続き中か
 }
 
 // GrantTo は、所有者のいない初期付与用の区画をプレイヤーに、農地として渡す。

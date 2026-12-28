@@ -32,7 +32,8 @@ type Store interface {
 
 type Tx interface {
 	MarkProcessed(ctx context.Context, eventID string) (bool, error)
-	AddOwnedParcel(ctx context.Context, id domain.ParcelID) error
+	// SaveParcel は、保存済みの版より新しい場合だけ、区画に所有者がいるかを保存する。
+	SaveParcel(ctx context.Context, id domain.ParcelID, owned bool, version int64) error
 	CountOwnedParcels(ctx context.Context) (int64, error)
 	// LockLastDay は、最後の日をロックして返す。記録がなければfalseを返す。
 	LockLastDay(ctx context.Context) (domain.Census, bool, error)
@@ -138,8 +139,8 @@ type populationUpdatedData struct {
 
 type parcelOwnerChangedData struct {
 	ParcelID domain.ParcelID `json:"parcelId"`
-	OwnerID  string          `json:"ownerId"`
-	Use      string          `json:"use"`
+	OwnerID  *string         `json:"ownerId"` // 所有者がいなくなった場合はnil
+	Use      *string         `json:"use"`
 	Version  int64           `json:"version"`
 }
 
@@ -300,10 +301,10 @@ func (s *Service) HandleEvent(ctx context.Context, event InboundEvent) error {
 	switch event.Type {
 	case "land.parcel_owner_changed.v1":
 		return handle(ctx, s, event, func(tx Tx, data parcelOwnerChangedData) error {
-			if data.OwnerID == "" {
+			if data.OwnerID != nil && *data.OwnerID == "" {
 				return errors.New("ownerId is empty")
 			}
-			return tx.AddOwnedParcel(ctx, data.ParcelID)
+			return tx.SaveParcel(ctx, data.ParcelID, data.OwnerID != nil, data.Version)
 		})
 	case "wallet.allowance_completed.v1":
 		return handle(ctx, s, event, func(tx Tx, data allowanceCompletedData) error {

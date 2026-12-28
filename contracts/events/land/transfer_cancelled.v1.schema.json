@@ -1,0 +1,73 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "land.transfer_cancelled.v1",
+  "description": "区画の売買を取り消した。止めた区画を再び使えるようにする",
+  "type": "object",
+  "required": [
+    "eventId",
+    "eventType",
+    "occurredAt",
+    "aggregateId",
+    "correlationId",
+    "data"
+  ],
+  "properties": {
+    "eventId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "eventType": {
+      "const": "land.transfer_cancelled.v1"
+    },
+    "occurredAt": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "aggregateId": {
+      "type": "string"
+    },
+    "correlationId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "data": {
+      "type": "object",
+      "required": [
+        "purchaseId",
+        "parcelId",
+        "version"
+      ],
+      "properties": {
+        "purchaseId": {
+          "type": "string",
+          "description": "区画の購入ID",
+          "format": "uuid"
+        },
+        "parcelId": {
+          "type": "string",
+          "description": "区画ID",
+          "format": "uuid"
+        },
+        "version": {
+          "type": "integer",
+          "description": "区画の版。parcel_owner_changedと共通で、古い通知を見分けるために使う",
+          "minimum": 1
+        }
+      }
+    }
+  },
+  "examples": [
+    {
+      "eventId": "0199f6c2-0000-7000-8000-00000000000a",
+      "eventType": "land.transfer_cancelled.v1",
+      "occurredAt": "2026-12-26T13:00:00Z",
+      "aggregateId": "0199f6c2-0000-7000-8000-000000000001",
+      "correlationId": "0199f6c2-0000-7000-8000-00000000000b",
+      "data": {
+        "purchaseId": "0199f6c2-0000-7000-8000-00000000000c",
+        "parcelId": "0199f6c2-0000-7000-8000-000000000001",
+        "version": 3
+      }
+    }
+  ]
+}

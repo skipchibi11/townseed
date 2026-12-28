@@ -18,7 +18,7 @@ func TestRecipes(t *testing.T) {
 		t.Fatalf("got %v", err)
 	}
 	for _, r := range Recipes() {
-		if len(r.Ingredients) == 0 || r.Output < 1 || r.Days < 1 {
+		if len(r.Ingredients) == 0 || r.Output < 1 || r.Duration < 1 {
 			t.Errorf("recipe is invalid: %+v", r)
 		}
 	}
@@ -79,7 +79,7 @@ func TestTransitions(t *testing.T) {
 		change func(*Run) (bool, error)
 		want   map[RunStatus]string
 	}{
-		{"材料を出庫", func(r *Run) (bool, error) { return r.MaterialsIssued(Day) },
+		{"材料を出庫", func(r *Run) (bool, error) { return r.MaterialsIssued(Day, Calendar{Rate: 24}) },
 			map[RunStatus]string{RunAwaitingMaterials: changes, RunInProgress: ignores, RunStoring: ignores, RunCompleted: ignores}},
 		{"材料なし", func(r *Run) (bool, error) { return r.Reject("insufficient_stock") },
 			map[RunStatus]string{RunAwaitingMaterials: changes, RunRejected: ignores}},
@@ -118,7 +118,7 @@ func TestRun(t *testing.T) {
 		}
 	}
 
-	// 1回2日を3回分で6日。完成は3個×3回
+	// 1回1日を3回分で3日。完成は3個×3回
 	run, err := workshop.StartRun("r", "alice", jam, 3)
 	if err != nil || run.Output != 9 || run.Status != RunAwaitingMaterials {
 		t.Fatalf("got %+v, %v", run, err)
@@ -126,13 +126,20 @@ func TestRun(t *testing.T) {
 	if err := run.Finish(100 * Day); !errors.Is(err, ErrInvalidTransition) {
 		t.Fatalf("finished without materials: %v", err)
 	}
-	if _, err := run.MaterialsIssued(5 * Day); err != nil || run.CompletesAt != 11*Day {
+	if _, err := run.MaterialsIssued(5*Day, Calendar{Rate: 24}); err != nil || run.CompletesAt != 8*Day {
 		t.Fatalf("got %+v, %v", run, err)
 	}
-	if err := run.Finish(11*Day - 1); !errors.Is(err, ErrInvalidTransition) || run.Status != RunInProgress {
+	if err := run.Finish(8*Day - 1); !errors.Is(err, ErrInvalidTransition) || run.Status != RunInProgress {
 		t.Fatalf("finished one second early: %v", err)
 	}
-	if err := run.Finish(11 * Day); err != nil || run.Status != RunStoring {
+	if err := run.Finish(8 * Day); err != nil || run.Status != RunStoring {
+		t.Fatalf("got %+v, %v", run, err)
+	}
+}
+
+func TestRunIsShortenedToTheLimit(t *testing.T) {
+	run := Run{Recipe: "strawberry_jam", Batches: 10, Status: RunAwaitingMaterials}
+	if _, err := run.MaterialsIssued(Day, Calendar{Rate: 24, MaxWorkSeconds: 60}); err != nil || run.CompletesAt != Day+60*24 {
 		t.Fatalf("got %+v, %v", run, err)
 	}
 }

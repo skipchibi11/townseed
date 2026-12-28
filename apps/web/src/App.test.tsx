@@ -8,7 +8,7 @@ import type { Tile } from "./TownMap";
 vi.mock("./TownMap", () => ({
   TownMap: ({ tiles, shops, onSelect }: { tiles: Tile[]; shops: MapShop[]; onSelect: (id: string) => void }) => (
     <>
-      {tiles.map((tile) => <button key={tile.id} type="button" onClick={() => onSelect(tile.id)}>{[`地図 ${tile.id} ${tile.look}`, tile.crop, tile.facilities?.workshop, tile.facilities?.shop, tile.look !== "sale" && !tile.mine && "他"].filter(Boolean).join(" ")}</button>)}
+      {tiles.map((tile) => <button key={tile.id} type="button" onClick={() => onSelect(tile.id)}>{[`地図 ${tile.id} ${tile.look}`, tile.crop, tile.facilities?.workshop, tile.facilities?.shop, tile.look !== "sale" && !tile.mine && "他", tile.offered && "売"].filter(Boolean).join(" ")}</button>)}
       <output>{JSON.stringify(shops)}</output>
     </>
   ),
@@ -36,8 +36,8 @@ beforeEach(() => {
     "GET /api/production/v1/recipes": () => ({
       body: {
         recipes: [
-          { id: "flour", ingredients: [{ item: "wheat", quantity: 6 }], output: 3, days: 1 },
-          { id: "vegetable_soup", ingredients: [{ item: "potato", quantity: 3 }, { item: "carrot", quantity: 3 }], output: 2, days: 1 },
+          { id: "flour", ingredients: [{ item: "wheat", quantity: 6 }], output: 3, seconds: 43_200 },
+          { id: "vegetable_soup", ingredients: [{ item: "potato", quantity: 3 }, { item: "carrot", quantity: 3 }], output: 2, seconds: 43_200 },
         ],
       },
     }),
@@ -48,7 +48,7 @@ beforeEach(() => {
       body: { population: 20, limit: 25, satisfaction: null, demands: [{ item: "bread", quantity: 4 }] },
     }),
     "GET /api/farm/v1/crops": () => ({
-      body: { crops: [{ id: "wheat", growthDays: 5, produce: 9, seeds: 1 }, { id: "tomato", growthDays: 4, produce: 7, seeds: 1 }] },
+      body: { crops: [{ id: "wheat", growthSeconds: 259_200, produce: 9, seeds: 1 }, { id: "tomato", growthSeconds: 172_800, produce: 7, seeds: 1 }] },
     }),
     "GET /api/farm/v1/fields": () => ({
       body: { gameTime: { seconds: 0, rate: 24 }, fields: [{ id: "field", parcelId: "parcel", planting: null }] },
@@ -384,6 +384,90 @@ test("Shopに接続できなくても、加工場は操作できる", async () =
 
   expect(screen.getByText("店舗の情報を取得できません")).toBeTruthy();
   expect(screen.getByLabelText("作る物")).toBeTruthy();
+});
+
+const offer = { askingPrice: null as number | null, buybackPrice: 250, inProgress: false };
+
+/** 購入した農地「east」を持つ街を開く。 */
+async function openOwnLand() {
+  let current: object = { ...land, id: "east", ownership: "mine", use: "farmland", resale: offer };
+  routes["GET /api/land/v1/parcels"] = () => ({ body: { parcels: [current, { ...land, id: "home", ownership: "mine", use: "farmland", resale: null }] } });
+  await openTown();
+  return (next: object) => {
+    current = { ...current, ...next };
+  };
+}
+
+test("自分の区画に価格を付けて売り出し、取り下げる。売れたら知らせる", async () => {
+  const change = await openOwnLand();
+  routes["PUT /api/land/v1/parcels/east/asking-price"] = (init) => {
+    change({ resale: { ...offer, askingPrice: JSON.parse(String(init.body)).price } });
+    return { body: {} };
+  };
+  routes["DELETE /api/land/v1/parcels/east/asking-price"] = () => {
+    change({ resale: offer });
+    return { body: {} };
+  };
+  const price = screen.getByLabelText("売り出し価格（シード）");
+  fireEvent.change(price, { target: { value: "0" } });
+  expect(button("売り出す").disabled).toBe(true);
+  fireEvent.change(price, { target: { value: "700" } });
+  fireEvent.click(button("売り出す"));
+
+  expect(await screen.findByText(/^700シードで売り出しています/)).toBeTruthy();
+  expect(button("地図 east owned 売")).toBeTruthy();
+  fireEvent.click(button("売り出しをやめる"));
+  await waitFor(() => expect(button("売り出す")).toBeTruthy());
+  expect(screen.getByText("売り出しをやめました")).toBeTruthy();
+
+  fireEvent.change(price, { target: { value: "800" } });
+  fireEvent.click(button("売り出す"));
+  await screen.findByText(/^800シードで売り出しています/);
+  change({ ownership: "other", resale: null });
+  expect(await screen.findByText("売り出していた区画が売れました", undefined, { timeout: 8000 })).toBeTruthy();
+}, 15_000);
+
+test("運営への売却は、確認してから申し込み、使用中なら理由を表示する", async () => {
+  await openOwnLand();
+  const purchase = { id: "b", parcelId: "east", use: "farmland", price: 250, status: "preparing", cancelReason: null };
+  routes["POST /api/land/v1/parcels/east/buybacks"] = () => ({ status: 202, body: purchase });
+  routes["GET /api/land/v1/purchases/b"] = () => ({ body: { ...purchase, status: "cancelled", cancelReason: "in_use" } });
+
+  fireEvent.click(button("運営に250シードで売る"));
+  expect(requests.some((r) => r.route.endsWith("/buybacks"))).toBe(false);
+  fireEvent.click(button("やめる"));
+  fireEvent.click(button("運営に250シードで売る"));
+  fireEvent.click(button("売却する"));
+
+  expect(await screen.findByText(/^区画を使っているため、売れませんでした/)).toBeTruthy();
+});
+
+test("初期区画と、手続き中の区画は売れない", async () => {
+  const change = await openOwnLand();
+  change({ resale: { ...offer, inProgress: true } });
+  fireEvent.click(button("地図 home owned"));
+  expect(await screen.findByText("最初にもらった区画は売れません")).toBeTruthy();
+  fireEvent.click(button("地図 east owned"));
+  expect(await screen.findByText(/^売買の手続き中です/, undefined, { timeout: 8000 })).toBeTruthy();
+  expect(screen.queryByLabelText("売り出し価格（シード）")).toBeNull();
+}, 15_000);
+
+test.each([
+  ["completed", null, "区画を購入しました"],
+  ["cancelled", "in_use", "区画が使用中のため、購入を取り消しました"],
+])("売り出し中の区画を、表示した価格で購入する（%s）", async (status, cancelReason, shown) => {
+  routes["GET /api/land/v1/parcels"] = () => ({ body: { parcels: [{ ...land, id: "east", ownership: "other", use: "business", price: 700, resale: null }] } });
+  const purchase = { id: "buy", parcelId: "east", use: "business", price: 700, status: "preparing", cancelReason: null };
+  const route = "POST /api/land/v1/parcels/east/purchases";
+  routes[route] = () => ({ status: 202, body: purchase });
+  routes["GET /api/land/v1/purchases/buy"] = () => ({ body: { ...purchase, status, cancelReason } });
+  await openTown();
+
+  fireEvent.click(button(/^地図 east business .*売$/));
+  fireEvent.click(button("700シードで購入する"));
+
+  expect(await screen.findByText(shown)).toBeTruthy();
+  expect(requests.find((r) => r.route === route)?.body).toBe(JSON.stringify({ price: 700 }));
 });
 
 test("残高が足りない区画は購入できない", async () => {

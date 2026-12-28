@@ -102,9 +102,9 @@ func TestFarming(t *testing.T) {
 	send("inventory.seed_consumed.v1", `{"plantingId":%q}`, planting)
 
 	// 小麦はゲーム内の5日、現実の5時間で成熟する
-	now = epoch.Add(5*time.Hour - time.Second)
+	now = epoch.Add(3*time.Hour - time.Second)
 	expect("alice", "POST", harvest, "", http.StatusConflict)
-	now = epoch.Add(5 * time.Hour)
+	now = epoch.Add(3 * time.Hour)
 	expect("bob", "POST", harvest, "", http.StatusForbidden)
 	for range 10 {
 		wg.Go(func() {

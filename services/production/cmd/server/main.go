@@ -64,7 +64,13 @@ func run(logger *slog.Logger) error {
 	if err != nil || rate < 1 {
 		return errors.New("GAME_TIME_RATE must be a positive integer")
 	}
-	service := application.NewService(store, time.Now, domain.Calendar{Epoch: epoch, Rate: rate})
+	var maxWork int64
+	if value := os.Getenv("MAX_WORK_SECONDS"); value != "" {
+		if maxWork, err = strconv.ParseInt(value, 10, 64); err != nil || maxWork < 1 {
+			return errors.New("MAX_WORK_SECONDS must be a positive integer")
+		}
+	}
+	service := application.NewService(store, time.Now, domain.Calendar{Epoch: epoch, Rate: rate, MaxWorkSeconds: maxWork})
 
 	client, err := pubsub.NewClient(ctx, env["PUBSUB_PROJECT"])
 	if err != nil {
