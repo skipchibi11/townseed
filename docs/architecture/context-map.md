@@ -93,7 +93,7 @@ flowchart LR
 | 外部IdP → 全サービス | 順応者 | JWTの利用者ID（`sub`）をPlayerIdとして扱う処理を、HTTPの入口に閉じ込める |
 | Player → Land、Inventory、Wallet | 公表された言語 | 登録の事実だけを通知し、付与する内容は受信側が決める |
 | Land → Player | 公表された言語 | Playerは、初期付与用の区画の数を登録の定員に読み替える（[ADR 0018](../adr/0018-town-expansion.md)） |
-| Land → Farm | 公表された言語 | Farmは「所有者」を「耕作できるプレイヤー」に、用途を「畑を作れるか」に読み替える。将来の賃貸でもFarmの概念は変わらない |
+| Land → Farm | 公表された言語 | Farmは「所有者」を「耕作できるプレイヤー」に、用途を「畑を作れるか」に読み替える |
 | Farm ↔ Inventory | 公表された言語 | Farmの「作物」をInventoryの「品目」に変換する |
 | Land → Wallet | 顧客・供給者 | Landは区画の購入を、Walletの汎用的な確保と支払いに、運営の買い取りを、運営からの支払いに変換する |
 | Land ↔ Farm、Production、Shop | 顧客・供給者 | Landは売買の間、区画を止めるよう依頼する。何を「使用中」とするかは各サービスが決め、使用中かどうかだけを答える（[ADR 0017](../adr/0017-land-resale.md)） |
