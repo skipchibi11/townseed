@@ -18,5 +18,10 @@ export default defineConfig({
     actionTimeout: 15_000,
     trace: "retain-on-failure",
   },
+  // 人口と景観は街全体で共通なので、ほかのテストの地図が変わらないよう、growthは最後に実行する
+  projects: [
+    { name: "play", testIgnore: "growth.spec.ts" },
+    { name: "growth", testMatch: "growth.spec.ts", dependencies: ["play"] },
+  ],
   webServer: { command: "npm run dev -- --mode browser --host 127.0.0.1 --port 15173 --strictPort", url, reuseExistingServer: false },
 });

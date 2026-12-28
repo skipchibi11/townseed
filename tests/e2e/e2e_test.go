@@ -67,6 +67,9 @@ func expect(t *testing.T, want int, token, method, url string, body any, headers
 	return response
 }
 
+// recovery は、サービスを再起動した後に待つ時間。止まった依頼は、30秒待ってから最長10秒ごとの確認で再送される。
+const recovery = 90 * time.Second
+
 func eventually(t *testing.T, what string, check func() bool) {
 	t.Helper()
 	within(t, 30*time.Second, what, check)

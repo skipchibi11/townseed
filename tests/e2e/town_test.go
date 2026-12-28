@@ -71,7 +71,7 @@ func TestTown(t *testing.T) {
 	if _, err := compose("up", "--detach", "--wait", "--no-build", "--no-deps", "town"); err != nil {
 		t.Fatal(err)
 	}
-	eventually(t, "changes during the downtime", func() bool {
+	within(t, recovery, "changes during the downtime", func() bool {
 		f, w, s := scenery(t, visitor, "fields", farmland), scenery(t, visitor, "workshops", business), scenery(t, visitor, "shops", business)
 		visits, _ := s["visits"].(float64)
 		return f != nil && f["crop"] == nil && w["working"] == false && s["stocked"] == false && visits >= 1 && visits <= 6

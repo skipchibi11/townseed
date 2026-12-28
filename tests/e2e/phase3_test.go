@@ -139,7 +139,7 @@ func TestProduction(t *testing.T) {
 	if _, err := compose("up", "--detach", "--wait", "--no-build", "--no-deps", "production"); err != nil {
 		t.Fatal(err)
 	}
-	eventually(t, "bread finished after the restart", func() bool {
+	within(t, recovery, "bread finished after the restart", func() bool {
 		code, body := request(t, token, "GET", production+"/v1/runs/"+bread, nil)
 		return code == 200 && body["status"] == "completed"
 	})
@@ -148,11 +148,11 @@ func TestProduction(t *testing.T) {
 	}
 
 	id := placeListing(t, token, "bread", 40, 1)
-	eventually(t, "bread listed", func() bool { return listing(t, token, id)["status"] == "open" })
+	within(t, recovery, "bread listed", func() bool { return listing(t, token, id)["status"] == "open" })
 
 	sold := placeDisplay(t, token, installShop(t, token, parcel), 1, "bread", 40, 2)
-	eventually(t, "bread sold to residents", func() bool { return display(t, token, sold)["status"] == "sold_out" })
-	eventually(t, "proceeds received", func() bool { return account(t, token)["balance"] == 180.0 })
+	within(t, recovery, "bread sold to residents", func() bool { return display(t, token, sold)["status"] == "sold_out" })
+	within(t, recovery, "proceeds received", func() bool { return account(t, token)["balance"] == 180.0 })
 	if n := stocks(t, token)["bread"]; n != 1 {
 		t.Fatalf("bread = %v, want 1", n)
 	}
@@ -182,7 +182,7 @@ func TestShop(t *testing.T) {
 	if _, err := compose("up", "--detach", "--wait", "--no-build", "--no-deps", "shop"); err != nil {
 		t.Fatal(err)
 	}
-	eventually(t, "expensive display starts to sell", func() bool {
+	within(t, recovery, "expensive display starts to sell", func() bool {
 		d, c := display(t, token, expensive), display(t, token, cheap)
 		if d == nil || c == nil {
 			return false
@@ -194,13 +194,13 @@ func TestShop(t *testing.T) {
 	})
 	expect(t, 403, other, "POST", shop+"/v1/displays/"+expensive+"/withdrawal", nil)
 	expect(t, 202, token, "POST", shop+"/v1/displays/"+expensive+"/withdrawal", nil)
-	eventually(t, "both displays closed", func() bool {
+	within(t, recovery, "both displays closed", func() bool {
 		return display(t, token, expensive)["status"] == "withdrawn" && display(t, token, cheap)["status"] == "sold_out"
 	})
 
 	remaining := display(t, token, expensive)["remaining"].(float64)
 	revenue := 6*10 + (1000-remaining)*40
-	eventually(t, "proceeds match the sales", func() bool { return account(t, token)["balance"] == 300+revenue })
+	within(t, recovery, "proceeds match the sales", func() bool { return account(t, token)["balance"] == 300+revenue })
 	// 二重に売れる場合に備え、次の日が過ぎるのを待ってから確認する
 	time.Sleep(2 * time.Second)
 	if a, n := account(t, token), stocks(t, token)["bread"]; a["balance"] != 300+revenue || n != remaining {
@@ -389,15 +389,14 @@ func TestFacilityRecovery(t *testing.T) {
 	run("kill", "production", "shop", "population", "pubsub")
 	run("up", "--detach", "--wait", "--no-build")
 
-	const limit = 90 * time.Second // 30秒待ってからの再送を含む
-	within(t, limit, "flour completed", func() bool { return status(t, miller, production+"/v1/runs/"+flour) == "completed" })
-	within(t, limit, "soup completed", func() bool { return status(t, baker, production+"/v1/runs/"+soup) == "completed" })
-	within(t, limit, "residents shop again", func() bool { return display(t, baker, shown)["remaining"].(float64) < before })
+	within(t, recovery, "flour completed", func() bool { return status(t, miller, production+"/v1/runs/"+flour) == "completed" })
+	within(t, recovery, "soup completed", func() bool { return status(t, baker, production+"/v1/runs/"+soup) == "completed" })
+	within(t, recovery, "residents shop again", func() bool { return display(t, baker, shown)["remaining"].(float64) < before })
 	expect(t, 202, baker, "POST", shop+"/v1/displays/"+shown+"/withdrawal", nil)
-	within(t, limit, "display withdrawn", func() bool { return display(t, baker, shown)["status"] == "withdrawn" })
+	within(t, recovery, "display withdrawn", func() bool { return display(t, baker, shown)["status"] == "withdrawn" })
 	remaining := display(t, baker, shown)["remaining"].(float64)
 	revenue := (bread - remaining) * 40
-	within(t, limit, "proceeds received", func() bool { return account(t, baker)["balance"] == 100+revenue })
+	within(t, recovery, "proceeds received", func() bool { return account(t, baker)["balance"] == 100+revenue })
 
 	// 再送が二重に処理される場合に備え、届くはずの時間を待ってから確認する
 	time.Sleep(time.Second)

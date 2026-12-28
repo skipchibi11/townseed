@@ -118,11 +118,13 @@ func checkScenery() error {
 		"店舗": {"shop", `SELECT parcel_id, EXISTS (SELECT 1 FROM displays WHERE shop_id = s.id AND status IN ('open', 'withdrawing')),
 			(SELECT count(*) FROM sales JOIN displays d ON d.id = display_id WHERE d.shop_id = s.id AND sales.status = 'completed'), version
 			FROM shops s WHERE status IN ('paying', 'ready') ORDER BY 1`},
+		"人口": {"population", "SELECT population, date + 1 FROM days ORDER BY date DESC LIMIT 1"},
 	} {
 		copied := map[string]string{
 			"畑":   "SELECT parcel_id, crop, started_at, matures_at, version FROM fields ORDER BY 1",
 			"加工場": "SELECT parcel_id, working, version FROM workshops ORDER BY 1",
 			"店舗":  "SELECT parcel_id, stocked, visits, version FROM shops ORDER BY 1",
+			"人口":  "SELECT population, version FROM population",
 		}[what]
 		var want, got string
 		for range 50 { // 最後の通知が届くのを待つ
@@ -299,12 +301,11 @@ func TestRecovery(t *testing.T) {
 	run("kill", "market", "land", "pubsub")
 	run("up", "--detach", "--wait", "--no-build")
 
-	const limit = 90 * time.Second // 30秒待ってからの再送を含む
 	for _, url := range []string{market + "/v1/orders/" + moving, market + "/v1/orders/" + paying, land + "/v1/purchases/" + purchase} {
-		within(t, limit, url+" completed", func() bool { return status(t, buyer, url) == "completed" })
+		within(t, recovery, url+" completed", func() bool { return status(t, buyer, url) == "completed" })
 	}
-	within(t, limit, "listing withdrawn", func() bool { return listing(t, seller, potato)["status"] == "withdrawn" })
-	within(t, limit, "listing open after recovery", func() bool { return listing(t, seller, carrot)["status"] == "open" })
+	within(t, recovery, "listing withdrawn", func() bool { return listing(t, seller, potato)["status"] == "withdrawn" })
+	within(t, recovery, "listing open after recovery", func() bool { return listing(t, seller, carrot)["status"] == "open" })
 
 	// 再送が二重に処理される場合に備え、届くはずの時間を待ってから確認する
 	time.Sleep(time.Second)

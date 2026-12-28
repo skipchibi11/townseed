@@ -2,7 +2,7 @@
 
 ## 全体構成
 
-Phase 4の途中までの構成。図のサービスはすべて実装済みである。
+Phase 4までの構成。図のサービスはすべて実装済みである。
 
 ```mermaid
 flowchart TB
@@ -238,7 +238,10 @@ sequenceDiagram
     participant S as Shop
     participant I as Inventory
     participant W as Wallet
+    participant T as Town
 
+    R->>T: 今日の人口
+    T->>T: 道の景観の段階を決める
     R->>W: 1日分の、住民への発行を依頼
     W-->>R: 発行済み
     loop ゲーム内の1時間ごと
@@ -260,7 +263,7 @@ sequenceDiagram
     R->>R: 満足度から、次の日の人口を決める
 ```
 
-Population、Shop、Inventory、Wallet間の矢印はすべてPub/Sub経由である。代金の確保が後戻りしない境目となる。
+サービス間の矢印はすべてPub/Sub経由である。代金の確保が後戻りしない境目となる。
 
 ## 時間
 

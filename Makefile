@@ -70,7 +70,7 @@ define with_e2e
 	$(E2E_COMPOSE) down --volumes; exit $$status
 endef
 
-test-e2e: ## 専用の環境を起動し、登録から売買までと、停止からの復旧を確認する
+test-e2e: ## 専用の環境を起動し、登録から人口の変化までと、停止からの復旧を確認する
 	$(call with_e2e,cd tests/e2e && go test -count=1 -tags e2e -v ./...)
 
 test-browser: ## 専用の環境とWebを起動し、Google Chromeで画面の操作を確認する（test-e2eと同時に実行しない）
