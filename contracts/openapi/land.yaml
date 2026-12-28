@@ -208,7 +208,7 @@ components:
       description: 農地か商工業地。運営から購入するときに付き、所有者がいる間は変えられない
     Parcel:
       type: object
-      required: [id, x, y, terrain, ownership, use, price, resale]
+      required: [id, x, y, terrain, ownership, use, price, referencePrice, lastSalePrice, resale]
       properties:
         id: { type: string, format: uuid }
         x: { type: integer }
@@ -226,6 +226,16 @@ components:
           format: int64
           minimum: 1
           description: 運営の販売価格か、ほかのプレイヤーの売り出し価格（シード）。呼び出したプレイヤーが今は購入できない区画ではnull
+        referencePrice:
+          type: [integer, "null"]
+          format: int64
+          minimum: 1
+          description: 参考地価（シード）。周りの設備、川、街の景観から計算した場所の良さの目安で、売買価格を拘束しない。ゲーム内の1日に1回変わる。川と、計算が済んでいない区画ではnull
+        lastSalePrice:
+          type: [integer, "null"]
+          format: int64
+          minimum: 1
+          description: 直近の売買価格（シード）。運営の販売と買い取りを含む。売買されたことがなければnull
         resale:
           description: 自分の区画を売るための情報。ほかの区画と、売れない初期区画ではnull
           oneOf:

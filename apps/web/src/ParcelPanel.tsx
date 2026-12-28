@@ -48,6 +48,7 @@ export function ParcelPanel({ town, now, parcel, onSelect, actions }: Props) {
         )}
         {parcel?.ownership === "mine" && parcel.use !== "business" && <Farming town={town} now={now} parcel={parcel} actions={actions} />}
       </section>
+      {parcel && parcel.terrain !== "water" && <LandPrices parcel={parcel} />}
       {parcel?.ownership === "mine" && (
         <section key={`sell-${parcel.id}`}>
           <h2>土地の売却</h2>
@@ -83,6 +84,20 @@ export function ParcelPanel({ town, now, parcel, onSelect, actions }: Props) {
         )}
       </section>
     </>
+  );
+}
+
+/** 場所の良さの目安と、直近の売買価格。 */
+function LandPrices({ parcel: { referencePrice, lastSalePrice } }: { parcel: Parcel }) {
+  return (
+    <section>
+      <h2>土地の価格</h2>
+      <ul>
+        <li><span>参考地価</span><span>{referencePrice === null ? "計算中" : formatMoney(referencePrice)}</span></li>
+        <li><span>直近の売買価格</span><span>{lastSalePrice === null ? "なし" : formatMoney(lastSalePrice)}</span></li>
+      </ul>
+      <p><small>参考地価は場所の良さの目安です。周りの加工場と店舗、川、街の景観で決まり、1日に1回変わります</small></p>
+    </section>
   );
 }
 

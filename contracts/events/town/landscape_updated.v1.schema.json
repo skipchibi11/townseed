@@ -1,0 +1,68 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "town.landscape_updated.v1",
+  "description": "道の景観の段階。人口が届くたびに、段階が変わらなくても知らせる",
+  "type": "object",
+  "required": [
+    "eventId",
+    "eventType",
+    "occurredAt",
+    "aggregateId",
+    "correlationId",
+    "data"
+  ],
+  "properties": {
+    "eventId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "eventType": {
+      "const": "town.landscape_updated.v1"
+    },
+    "occurredAt": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "aggregateId": {
+      "const": "town"
+    },
+    "correlationId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "data": {
+      "type": "object",
+      "required": [
+        "stage",
+        "version"
+      ],
+      "properties": {
+        "stage": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 4,
+          "description": "1が土の小道、2が石畳、3が街灯と花壇、4がベンチと噴水"
+        },
+        "version": {
+          "type": "integer",
+          "format": "int64",
+          "minimum": 1,
+          "description": "元になった人口の版。古い通知を見分けるために使う"
+        }
+      }
+    }
+  },
+  "examples": [
+    {
+      "eventId": "0199f6c2-0000-7000-8000-00000000000a",
+      "eventType": "town.landscape_updated.v1",
+      "occurredAt": "2026-12-26T13:00:00Z",
+      "aggregateId": "town",
+      "correlationId": "0199f6c2-0000-7000-8000-00000000000b",
+      "data": {
+        "stage": 2,
+        "version": 31
+      }
+    }
+  ]
+}

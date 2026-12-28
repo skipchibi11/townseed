@@ -39,6 +39,9 @@ type Parcel struct {
 
 	AskingPrice Money // 所有者が付けた売り出し価格。売り出していなければ0
 	InPurchase  bool  // 購入の手続き中か
+
+	ReferencePrice Money // 参考地価。まだ計算していなければ0
+	LastSalePrice  Money // 直近の売買価格。売買されたことがなければ0
 }
 
 // GrantTo は、所有者のいない初期付与用の区画をプレイヤーに、農地として渡す。

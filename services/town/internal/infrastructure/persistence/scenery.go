@@ -33,11 +33,16 @@ func (s *Store) SaveShop(ctx context.Context, shop application.Shop) error {
 	return err
 }
 
-func (s *Store) SavePopulation(ctx context.Context, p application.Population) error {
-	_, err := s.pool.Exec(ctx, `INSERT INTO population (population, version) VALUES ($1, $2)
+func (s *Store) SavePopulation(ctx context.Context, p application.Population, event application.Event) error {
+	return s.inTx(ctx, func(t transaction) error {
+		tag, err := t.tx.Exec(ctx, `INSERT INTO population (population, version) VALUES ($1, $2)
 		ON CONFLICT (single) DO UPDATE SET population = excluded.population, version = excluded.version
 		WHERE population.version < excluded.version`, p.Population, p.Version)
-	return err
+		if err != nil || tag.RowsAffected() == 0 {
+			return err
+		}
+		return t.AppendEvent(ctx, event)
+	})
 }
 
 func (s *Store) Scenery(ctx context.Context) (scenery application.Scenery, err error) {

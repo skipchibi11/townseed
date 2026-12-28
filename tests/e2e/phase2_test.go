@@ -24,10 +24,10 @@ func compose(args ...string) (string, error) {
 	return strings.TrimSpace(string(output)), nil
 }
 
-// TestMain は、すべてのテストが動かした後の口座と台帳、製造と販売の記録、街の様子、人口の記録、土地の売買を照合する。
+// TestMain は、すべてのテストが動かした後の口座と台帳、製造と販売の記録、街の様子、人口の記録、土地の売買、参考地価を照合する。
 func TestMain(m *testing.M) {
 	code := m.Run()
-	for name, check := range map[string]func() error{"ledger": checkLedger, "facilities": checkFacilities, "scenery": checkScenery, "population": checkPopulation, "land": checkLand} {
+	for name, check := range map[string]func() error{"ledger": checkLedger, "facilities": checkFacilities, "scenery": checkScenery, "population": checkPopulation, "land": checkLand, "prices": checkPrices} {
 		if err := check(); err != nil {
 			fmt.Printf("FAIL: %s: %v\n", name, err)
 			code = 1

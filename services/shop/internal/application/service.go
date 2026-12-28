@@ -60,7 +60,9 @@ type Tx interface {
 	LockDisplay(ctx context.Context, id domain.DisplayID) (domain.Display, error)
 	// LockDisplayOfSale は、販売した陳列をロックして返す。販売がなければErrDisplayNotFoundを返す。
 	LockDisplayOfSale(ctx context.Context, id domain.SaleID) (domain.Display, error)
-	// LockCheapestDisplays は、販売中で残りのある陳列を、安い順、同じ価格なら先に並べた順に返す。
+	// SaveReferencePrices は、区画ごとに、保存済みの日付より古くなければ上書きする。
+	SaveReferencePrices(ctx context.Context, date int64, prices map[domain.ParcelID]domain.Money) error
+	// LockCheapestDisplays は、販売中で残りのある陳列を、安い順、同じ価格なら参考地価の高い順、地価も同じなら先に並べた順に返す。
 	LockCheapestDisplays(ctx context.Context, item domain.ItemID, limit int64) ([]domain.Display, error)
 	// LockStalledDisplays は、最後の依頼がbefore以前で、Inventoryの結果を待っている陳列を返す。
 	// 途中の販売がある取り下げは、まだ解除を依頼していないため含めない。

@@ -24,7 +24,7 @@ beforeEach(() => {
   routes = {
     "POST /api/devidp/token": () => ({ body: { token: "t" } }),
     "GET /api/player/v1/players/me": () => ({ body: { id: "dev-a", displayName: "たね" } }),
-    "GET /api/land/v1/parcels": () => ({ body: { parcels: [{ id: "parcel", x: 0, y: 0, terrain: "plain", ownership: "mine", use: "farmland", price: null }] } }),
+    "GET /api/land/v1/parcels": () => ({ body: { parcels: [{ id: "parcel", x: 0, y: 0, terrain: "plain", ownership: "mine", use: "farmland", price: null, referencePrice: 500, lastSalePrice: null }] } }),
     "GET /api/inventory/v1/stocks": () => ({ body: { stocks: [{ item: "wheat_seed", onHand: 3, reserved: 0, available: 3 }] } }),
     "GET /api/wallet/v1/account": () => ({ body: { balance: 1000, held: 0, available: 1000 } }),
     "GET /api/wallet/v1/account/transactions": () => ({ body: { transactions: [], nextBefore: null } }),
@@ -169,7 +169,7 @@ test("トークンが無効ならログイン画面に戻る", async () => {
 });
 
 const button = (name: string | RegExp) => screen.getByRole("button", { name }) as HTMLButtonElement;
-const land = { x: 1, y: 0, terrain: "plain", price: null };
+const land = { x: 1, y: 0, terrain: "plain", price: null, referencePrice: 500, lastSalePrice: null };
 const listing = { id: "l", item: "wheat", unitPrice: 30, quantity: 10, remaining: 10, status: "open", rejectReason: null, mine: false };
 const order = { id: "o", listingId: "l", item: "wheat", quantity: 3, total: 90, status: "completed", cancelReason: null };
 
@@ -245,6 +245,31 @@ test("持てる区画の上限に達すると、理由を示して購入でき�
   fireEvent.click(button("地図 east sale"));
   expect(screen.getByText("購入した区画は、1人10区画まで持てます")).toBeTruthy();
   expect(button("農地として500シードで購入する").hasAttribute("disabled")).toBe(true);
+});
+
+test("参考地価と直近の売買価格を表示する", async () => {
+  routes["GET /api/land/v1/parcels"] = () => ({
+    body: {
+      parcels: [
+        { ...land, id: "east", ownership: "none", use: null, price: 500, referencePrice: 625, lastSalePrice: 1250 },
+        { ...land, id: "new", ownership: "none", use: null, price: 500, referencePrice: null },
+        { ...land, id: "river", terrain: "water", ownership: "none", use: null, referencePrice: null },
+      ],
+    },
+  });
+  await openTown();
+  const value = (name: string) => screen.getByText(name).nextElementSibling?.textContent;
+
+  fireEvent.click(button("地図 east sale"));
+  expect(value("参考地価")).toBe("625シード");
+  expect(value("直近の売買価格")).toBe("1,250シード");
+
+  fireEvent.click(button("地図 new sale"));
+  expect(value("参考地価")).toBe("計算中");
+  expect(value("直近の売買価格")).toBe("なし");
+
+  fireEvent.click(screen.getByRole("button", { name: /^地図 river/ }));
+  expect(screen.queryByText("参考地価")).toBeNull();
 });
 
 test("街が広がると知らせる", async () => {
@@ -350,7 +375,7 @@ test("店舗を設置する", async () => {
   fireEvent.click(button("200シードで店舗を設置する"));
 
   expect(await screen.findByRole("button", { name: "棚3に並べる" })).toBeTruthy(); // 支払いの完了を待たずに使える
-  expect(screen.getByText(/街全体で安い棚から順に買います/)).toBeTruthy();
+  expect(screen.getByText(/街全体で安い棚から順に買います。同じ価格なら、参考地価の高い店舗が先です/)).toBeTruthy();
   expect(screen.getByText(/代金の10%（端数は切り捨て）を売上税として/)).toBeTruthy();
 });
 

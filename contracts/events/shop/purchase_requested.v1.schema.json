@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "shop.purchase_requested.v1",
-  "description": "住民の買い物の依頼。Shopが受け、街全体で安い棚から順に選び、purchase_completedで答える",
+  "description": "住民の買い物の依頼。Shopが受け、街全体で安い棚から順に、同じ価格なら参考地価の高い店舗から選び、purchase_completedで答える",
   "type": "object",
   "required": [
     "eventId",

@@ -20,7 +20,11 @@ type parcelBody struct {
 	Ownership string          `json:"ownership"`
 	Use       *domain.LandUse `json:"use"`
 	Price     *domain.Money   `json:"price"`
-	Resale    *resaleBody     `json:"resale"`
+
+	ReferencePrice *domain.Money `json:"referencePrice"`
+	LastSalePrice  *domain.Money `json:"lastSalePrice"`
+
+	Resale *resaleBody `json:"resale"`
 }
 
 // resaleBody は、自分の区画を売るための情報。
@@ -49,6 +53,12 @@ func newParcelBody(p domain.Parcel, player domain.PlayerID) parcelBody {
 	}
 	if price, ok := p.PriceFor(player); ok {
 		body.Price = &price
+	}
+	if p.ReferencePrice > 0 {
+		body.ReferencePrice = &p.ReferencePrice
+	}
+	if p.LastSalePrice > 0 {
+		body.LastSalePrice = &p.LastSalePrice
 	}
 	if err := p.CheckResale(player); err == nil || errors.Is(err, domain.ErrParcelInPurchase) {
 		body.Resale = &resaleBody{BuybackPrice: domain.BuybackPrice, InProgress: p.InPurchase}

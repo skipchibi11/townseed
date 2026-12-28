@@ -53,7 +53,8 @@ func run(logger *slog.Logger) error {
 		return err
 	}
 
-	service := application.NewService(persistence.NewStore(pool))
+	store := persistence.NewStore(pool)
+	service := application.NewService(store, time.Now)
 
 	client, err := pubsub.NewClient(ctx, env["PUBSUB_PROJECT"])
 	if err != nil {
@@ -62,6 +63,7 @@ func run(logger *slog.Logger) error {
 	defer client.Close()
 
 	var background sync.WaitGroup
+	background.Go(func() { messaging.RunRelay(ctx, client, store, logger) })
 	for _, subscription := range []string{"town.farm-events", "town.production-events", "town.shop-events", "town.population-events"} {
 		background.Go(func() { messaging.RunSubscriber(ctx, client, subscription, service.HandleEvent, logger) })
 	}

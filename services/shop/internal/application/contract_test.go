@@ -12,6 +12,7 @@ import (
 func TestEventContracts(t *testing.T) {
 	for name, newData := range map[string]func() any{
 		"land/parcel_owner_changed":          func() any { return &parcelOwnerChangedData{} },
+		"land/reference_prices_updated":      func() any { return &referencePricesUpdatedData{} },
 		"land/transfer_requested":            func() any { return &transferData{} },
 		"land/transfer_cancelled":            func() any { return &transferData{} },
 		"shop/transfer_checked":              func() any { return &transferCheckedData{} },

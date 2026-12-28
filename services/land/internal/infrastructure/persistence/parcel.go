@@ -18,13 +18,15 @@ func scanParcel(row pgx.CollectableRow) (p domain.Parcel, err error) {
 
 func (s *Store) ListParcels(ctx context.Context) ([]domain.Parcel, error) {
 	rows, err := s.pool.Query(ctx, "SELECT "+parcelColumns+`,
-		EXISTS (SELECT 1 FROM parcel_purchases WHERE parcel_id = parcels.id AND status IN ('preparing', 'pending'))
+		EXISTS (SELECT 1 FROM parcel_purchases WHERE parcel_id = parcels.id AND status IN ('preparing', 'pending')),
+		coalesce((SELECT price FROM reference_prices WHERE parcel_id = parcels.id), 0),
+		coalesce((SELECT price FROM parcel_purchases WHERE parcel_id = parcels.id AND status IN ('paying', 'completed') ORDER BY id DESC LIMIT 1), 0)
 		FROM parcels ORDER BY y, x`)
 	if err != nil {
 		return nil, err
 	}
 	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (p domain.Parcel, err error) {
-		err = row.Scan(&p.ID, &p.X, &p.Y, &p.Terrain, &p.Starter, &p.Owner, &p.Use, &p.Version, &p.AskingPrice, &p.InPurchase)
+		err = row.Scan(&p.ID, &p.X, &p.Y, &p.Terrain, &p.Starter, &p.Owner, &p.Use, &p.Version, &p.AskingPrice, &p.InPurchase, &p.ReferencePrice, &p.LastSalePrice)
 		return p, err
 	})
 }

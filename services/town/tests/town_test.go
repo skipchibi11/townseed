@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"sync"
 	"testing"
+	"time"
 	"uuid"
 
 	"github.com/townseed/townseed/services/town/internal/application"
@@ -18,8 +19,8 @@ import (
 )
 
 func TestScenery(t *testing.T) {
-	pool := openDatabase(t, "fields, workshops, shops, population")
-	service := application.NewService(persistence.NewStore(pool))
+	pool := openDatabase(t, "fields, workshops, shops, population, outbox")
+	service := application.NewService(persistence.NewStore(pool), time.Now)
 	handler := httpapi.NewHandler(service, pool, authenticate, slog.New(slog.DiscardHandler))
 	handle := func(eventType, format string, args ...any) error {
 		return service.HandleEvent(t.Context(), application.InboundEvent{ID: uuid.New().String(), Type: eventType, Data: fmt.Appendf(nil, format, args...)})
@@ -98,6 +99,23 @@ func TestScenery(t *testing.T) {
 		if got, _ := json.Marshal(body["landscape"]); string(got) != stage.want {
 			t.Fatalf("%d residents: got %s, want %s", stage.population, got, stage.want)
 		}
+	}
+
+	// 景観の段階は、人口を保存したときだけ知らせる。最後の通知は今の段階になり、重複や古い人口では知らせない
+	announced := count(t, pool, "SELECT count(*) FROM outbox")
+	if saved := count(t, pool, "SELECT count(DISTINCT envelope->'data'->>'version') FROM outbox"); saved != announced || announced < 3 {
+		t.Fatalf("%d notifications for %d versions", announced, saved)
+	}
+	for _, version := range []int{latest + 2, latest} {
+		if err := handle("population.population_updated.v1", `{"population":400,"version":%d}`, version); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if n := count(t, pool, "SELECT count(*) FROM outbox"); n != announced {
+		t.Fatalf("notifications = %d, want %d", n, announced)
+	}
+	if stage := count(t, pool, "SELECT (envelope->'data'->>'stage')::int FROM outbox WHERE aggregate_id = 'town' ORDER BY id DESC LIMIT 1"); stage != 1 {
+		t.Fatalf("last stage = %d, want 1", stage)
 	}
 
 	// 壊れた通知は保存せず、再配信に任せる

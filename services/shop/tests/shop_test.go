@@ -33,7 +33,7 @@ type shops struct {
 // newShops の時計では、現実の1時間がゲーム内の1日になる。
 func newShops(t *testing.T) *shops {
 	epoch := time.Date(2026, 12, 27, 0, 0, 0, 0, time.UTC)
-	s := &shops{T: t, pool: openDatabase(t, "sales, purchases, displays, shops, parcels, outbox, processed_events"), now: epoch}
+	s := &shops{T: t, pool: openDatabase(t, "sales, purchases, displays, shops, parcels, reference_prices, outbox, processed_events"), now: epoch}
 	s.service = application.NewService(persistence.NewStore(s.pool), func() time.Time { return s.now }, domain.Calendar{Epoch: epoch, Rate: 24})
 	s.handler = httpapi.NewHandler(s.service, s.pool, authenticate, slog.New(slog.DiscardHandler))
 	t.Cleanup(s.checkSales)
@@ -374,6 +374,47 @@ func TestPurchase(t *testing.T) {
 			t.Errorf("%s: accepted", name)
 		}
 	}
+}
+
+// 同じ価格なら、参考地価の高い区画の店舗から売れる。地価が同じか、わからなければ、先に並べた棚から売れる。
+func TestPurchaseByReferencePrice(t *testing.T) {
+	s := newShops(t)
+	parcels := map[string]string{}
+	open := func(player string, price int) {
+		shop := s.readyShop(player)
+		parcels[player] = s.list(player)[0].(map[string]any)["parcelId"].(string)
+		s.openDisplay(player, shop, 1, "bread", price, 10)
+	}
+	prices := func(date int, player string, price int) {
+		s.deliver(newEvent("land.reference_prices_updated", `{"date":%d,"prices":[{"parcelId":%q,"price":%d}]}`, date, parcels[player], price))
+	}
+	expect := func(name, want string) {
+		t.Helper()
+		var got string
+		if err := s.pool.QueryRow(t.Context(), `SELECT d.player_id FROM sales s JOIN displays d ON d.id = s.display_id
+			WHERE s.purchase_id = $1`, s.buy("bread", 1)).Scan(&got); err != nil {
+			t.Fatal(err)
+		}
+		if got != want {
+			t.Errorf("%s: sold by %s, want %s", name, got, want)
+		}
+	}
+	for _, player := range []string{"alice", "bob", "carol"} {
+		open(player, 30)
+	}
+	expect("地価が届く前", "alice")
+	prices(5, "bob", 500)
+	prices(5, "carol", 500)
+	expect("地価が同じ", "bob")
+	prices(6, "carol", 600)
+	expect("高い地価", "carol")
+	prices(5, "alice", 550)
+	prices(5, "carol", 500)
+	expect("遅れて届いた古い地価", "carol")
+	prices(7, "carol", 525)
+	expect("下がった地価", "alice")
+	open("dave", 29)
+	expect("地価がなくても安い棚が先", "dave")
 }
 
 // 代金の確保を待つ間に取り下げても、確保できなかった分まで在庫に戻る。

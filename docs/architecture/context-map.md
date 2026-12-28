@@ -2,7 +2,7 @@
 
 矢印は情報の流れ（上流から下流）を表す。「将来像」の関係は見通しであり、着手時に見直す。
 
-## 現在（Phase 5の売上税まで）
+## 現在（Phase 5の参考地価まで）
 
 ```mermaid
 flowchart LR
@@ -32,6 +32,10 @@ flowchart LR
     Population <-->|"住民への発行"| Wallet
     Population <-->|"住民の買い物"| Shop
     Population -->|"人口"| Town
+    Production -->|"加工場の様子"| Land
+    Shop -->|"店舗の様子"| Land
+    Town -->|"景観の段階"| Land
+    Land -->|"参考地価"| Shop
 ```
 
 ## 将来像
@@ -102,6 +106,8 @@ flowchart LR
 | Population → Wallet | 顧客・供給者 | Populationは人口から1日の金額と残高の上限を計算し、Walletの汎用的な発行に変換する（[ADR 0015](../adr/0015-residents-account.md)） |
 | Farm、Production、Shop → Town | 公表された言語 | 外から見える様子だけを知らせる。Townは、作物やレシピの規則を持たない（[ADR 0014](../adr/0014-town-scenery.md)） |
 | Population → Town | 公表された言語 | Populationは人口だけを知らせる。Townは、それを道の景観の段階に読み替える（[ADR 0013](../adr/0013-population-and-town.md)） |
+| Production、Shop、Town → Land | 公表された言語 | Landは、設備の様子を「設備のある区画か」に、景観の段階を割合に読み替え、参考地価を計算する（[ADR 0020](../adr/0020-reference-price.md)） |
+| Land → Shop（参考地価） | 公表された言語 | Shopは、参考地価を同じ価格の棚から売る順だけに使う。届いていなくても販売は止めない |
 | 各コンテキスト → Economy、News | 公表された言語 | 受信専用とし、元のコンテキストに影響を与えない |
 
 ## 境界の判断

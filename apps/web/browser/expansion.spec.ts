@@ -12,7 +12,7 @@ test("街が広がると、地図に新しい区画と道が増え、選んで�
     const bottom = Math.max(...parcels.map((p) => p.y)) + 1;
     const added = Array.from({ length: rows * 16 }, (_, i): Parcel => {
       const [x, y] = [i % 16, bottom + Math.floor(i / 16)];
-      return { id: `new-${x}-${y}`, x, y, terrain: x === 8 ? "water" : "plain", ownership: "none", use: null, price: x > 8 ? 500 : null, resale: null };
+      return { id: `new-${x}-${y}`, x, y, terrain: x === 8 ? "water" : "plain", ownership: "none", use: null, price: x > 8 ? 500 : null, referencePrice: null, lastSalePrice: null, resale: null };
     });
     await route.fulfill({ response, json: { parcels: [...parcels, ...added], holdings } });
   });

@@ -29,6 +29,25 @@ type transferCheckedData struct {
 	InUse      bool            `json:"inUse"`
 }
 
+type referencePriceData struct {
+	ParcelID domain.ParcelID `json:"parcelId"`
+	Price    domain.Money    `json:"price"`
+}
+
+type referencePricesUpdatedData struct {
+	Date   int64                `json:"date"`
+	Prices []referencePriceData `json:"prices"`
+}
+
+// saveReferencePrices は、同じ価格の棚から売る順に使う参考地価を保存する。
+func (s *Service) saveReferencePrices(ctx context.Context, tx Tx, data referencePricesUpdatedData) error {
+	prices := make(map[domain.ParcelID]domain.Money, len(data.Prices))
+	for _, p := range data.Prices {
+		prices[p.ParcelID] = p.Price
+	}
+	return tx.SaveReferencePrices(ctx, data.Date, prices)
+}
+
 // changeOwner は区画の所有者を保存する。所有者がいなくなれば、店舗を撤去する。
 func (s *Service) changeOwner(ctx context.Context, tx Tx, data parcelOwnerChangedData) error {
 	parcel := domain.Parcel{ID: data.ParcelID, Version: data.Version}

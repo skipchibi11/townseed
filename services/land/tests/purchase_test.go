@@ -33,8 +33,9 @@ func newLand(t *testing.T) *land {
 	if _, err := pool.Exec(t.Context(), "UPDATE parcels SET owner_id = NULL, land_use = NULL, asking_price = NULL, version = 0"); err != nil {
 		t.Fatal(err)
 	}
-	l := &land{T: t, pool: pool, now: time.Date(2026, 12, 27, 0, 0, 0, 0, time.UTC)}
-	l.service = application.NewService(persistence.NewStore(pool), func() time.Time { return l.now })
+	epoch := time.Date(2026, 12, 27, 0, 0, 0, 0, time.UTC)
+	l := &land{T: t, pool: pool, now: epoch}
+	l.service = application.NewService(persistence.NewStore(pool), func() time.Time { return l.now }, domain.Calendar{Epoch: epoch, Rate: 24})
 	l.handler = httpapi.NewHandler(l.service, pool, authenticate, slog.New(slog.DiscardHandler))
 	return l
 }

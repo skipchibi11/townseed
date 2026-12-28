@@ -77,6 +77,8 @@ services:
     environment:
       <<: *service-environment
       DATABASE_URL: postgres://land:${LAND_DB_PASSWORD:?run make init}@postgres:5432/land?sslmode=disable
+      GAME_EPOCH: ${GAME_EPOCH:?run make init}
+      GAME_TIME_RATE: ${GAME_TIME_RATE:?run make init}
     ports:
       - "127.0.0.1:${LAND_PORT:-8083}:8080"
 

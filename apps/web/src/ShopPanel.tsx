@@ -29,7 +29,7 @@ export function ShopPanel({ town, parcel, actions }: Props) {
   if (shop.status === "pending") return <p>店舗の設置の手続き中です</p>;
   return (
     <>
-      <p><small>住民は、街全体で安い棚から順に買います。欲しい物は「街」で確かめられます</small></p>
+      <p><small>住民は、街全体で安い棚から順に買います。同じ価格なら、参考地価の高い店舗が先です。欲しい物は「街」で確かめられます</small></p>
       <p><small>売れるたびに、代金の{retail.salesTaxPercent}%（端数は切り捨て）を売上税として運営に納めます</small></p>
       <ul className="rows shelves">
         {Array.from({ length: retail.shelves }, (_, i) => i + 1).map((shelf) => {

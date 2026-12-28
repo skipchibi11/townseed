@@ -34,7 +34,8 @@ func openDatabase(t *testing.T, tables string) *pgxpool.Pool {
 		t.Fatal(err)
 	}
 	if strings.Contains(tables, "starter_grants") { // 広がった街を、最初の広さに戻す
-		if _, err := pool.Exec(t.Context(), "DELETE FROM parcels WHERE y >= 16; UPDATE town SET expansions = 0"); err != nil {
+		if _, err := pool.Exec(t.Context(), `TRUNCATE reference_prices, facilities; UPDATE landscape SET stage = 1, version = 0;
+			DELETE FROM parcels WHERE y >= 16; UPDATE town SET expansions = 0, priced_date = -1`); err != nil {
 			t.Fatal(err)
 		}
 	}

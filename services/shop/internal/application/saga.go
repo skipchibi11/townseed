@@ -93,6 +93,8 @@ func (s *Service) HandleEvent(ctx context.Context, event InboundEvent) error {
 		return handle(ctx, s, event, func(tx Tx, data transferData) error { return s.holdParcel(ctx, tx, data) })
 	case "land.transfer_cancelled.v1":
 		return handle(ctx, s, event, func(tx Tx, data transferData) error { return s.releaseParcel(ctx, tx, data) })
+	case "land.reference_prices_updated.v1":
+		return handle(ctx, s, event, func(tx Tx, data referencePricesUpdatedData) error { return s.saveReferencePrices(ctx, tx, data) })
 	case "wallet.hold_placed.v1":
 		return handle(ctx, s, event, func(tx Tx, data holdData) error {
 			if err := s.updateShop(ctx, tx, domain.ShopID(data.HoldID), (*domain.Shop).FundsHeld); err != nil {
@@ -205,7 +207,7 @@ func (s *Service) updateDisplay(ctx context.Context, tx Tx, id domain.DisplayID,
 	return s.announceShop(ctx, tx, display.Shop, 0)
 }
 
-// purchase は、街全体で安い棚から順に、住民が欲しい数だけ売り始める。棚の商品が足りない分は売れない。
+// purchase は、街全体で安い棚から順に、同じ価格なら参考地価の高い区画の店舗から、住民が欲しい数だけ売り始める。棚の商品が足りない分は売れない。
 // 同じ買い物が再び届いたら、結果が出ていれば同じ答えをもう一度送る。
 func (s *Service) purchase(ctx context.Context, tx Tx, data purchaseRequestedData) error {
 	if len(data.Items) == 0 || slices.ContainsFunc(data.Items, func(i purchaseItem) bool { return i.Quantity < 1 }) {

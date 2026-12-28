@@ -13,6 +13,7 @@ const (
 // Town は街の広さ。登録用か販売用の区画の残りが少なくなると、下側へ広がる。
 type Town struct {
 	Expansions int
+	PricedDate int64 // 参考地価を計算した、最後のゲーム内の日付。まだなければ-1
 }
 
 func (t Town) rows() int { return initialRows + rowsPerExpansion*t.Expansions }

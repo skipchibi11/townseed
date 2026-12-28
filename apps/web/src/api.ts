@@ -16,6 +16,10 @@ export type Parcel = {
   use: LandUse | null;
   /** 運営の販売価格か、ほかのプレイヤーの売り出し価格。今は購入できない区画ではnull。 */
   price: number | null;
+  /** 場所の良さの目安。川と、まだ計算していない区画ではnull。 */
+  referencePrice: number | null;
+  /** 直近の売買価格。売買されたことがなければnull。 */
+  lastSalePrice: number | null;
   /** 自分の区画を売るための情報。ほかの区画と、売れない初期区画ではnull。 */
   resale: { askingPrice: number | null; buybackPrice: number; inProgress: boolean } | null;
 };

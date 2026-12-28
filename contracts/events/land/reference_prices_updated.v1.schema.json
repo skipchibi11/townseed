@@ -1,0 +1,95 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "land.reference_prices_updated.v1",
+  "description": "参考地価。ゲーム内の1日に1回、川を除くすべての区画の分を知らせる。街が広がったときは、増えた区画の分だけを知らせる",
+  "type": "object",
+  "required": [
+    "eventId",
+    "eventType",
+    "occurredAt",
+    "aggregateId",
+    "correlationId",
+    "data"
+  ],
+  "properties": {
+    "eventId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "eventType": {
+      "const": "land.reference_prices_updated.v1"
+    },
+    "occurredAt": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "aggregateId": {
+      "const": "town"
+    },
+    "correlationId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "data": {
+      "type": "object",
+      "required": [
+        "date",
+        "prices"
+      ],
+      "properties": {
+        "date": {
+          "type": "integer",
+          "format": "int64",
+          "minimum": 0,
+          "description": "計算した、ゲーム内の日付。1つの区画の地価は、同じ日付の間は変わらない"
+        },
+        "prices": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "required": [
+              "parcelId",
+              "price"
+            ],
+            "properties": {
+              "parcelId": {
+                "type": "string",
+                "format": "uuid",
+                "description": "区画ID"
+              },
+              "price": {
+                "type": "integer",
+                "format": "int64",
+                "minimum": 1,
+                "description": "参考地価（シード）"
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "examples": [
+    {
+      "eventId": "0199f6c2-0000-7000-8000-00000000000a",
+      "eventType": "land.reference_prices_updated.v1",
+      "occurredAt": "2026-12-26T13:00:00Z",
+      "aggregateId": "town",
+      "correlationId": "0199f6c2-0000-7000-8000-00000000000b",
+      "data": {
+        "date": 31,
+        "prices": [
+          {
+            "parcelId": "0199f6c2-0000-7000-8000-000000000001",
+            "price": 600
+          },
+          {
+            "parcelId": "0199f6c2-0000-7000-8000-000000000002",
+            "price": 525
+          }
+        ]
+      }
+    }
+  ]
+}

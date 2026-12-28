@@ -9,7 +9,7 @@ import (
 )
 
 func (t transaction) LockTown(ctx context.Context) (town domain.Town, err error) {
-	err = t.tx.QueryRow(ctx, "SELECT expansions FROM town FOR UPDATE").Scan(&town.Expansions)
+	err = t.tx.QueryRow(ctx, "SELECT expansions, priced_date FROM town FOR UPDATE").Scan(&town.Expansions, &town.PricedDate)
 	return town, err
 }
 
@@ -20,7 +20,7 @@ func (t transaction) CountUnowned(ctx context.Context) (starters, forSale int, e
 }
 
 func (t transaction) SaveTown(ctx context.Context, town domain.Town) error {
-	_, err := t.tx.Exec(ctx, "UPDATE town SET expansions = $1", town.Expansions)
+	_, err := t.tx.Exec(ctx, "UPDATE town SET expansions = $1, priced_date = $2", town.Expansions, town.PricedDate)
 	return err
 }
 

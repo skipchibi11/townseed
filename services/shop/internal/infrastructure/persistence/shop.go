@@ -169,7 +169,21 @@ func (t transaction) LockDisplayOfSale(ctx context.Context, id domain.SaleID) (d
 
 func (t transaction) LockCheapestDisplays(ctx context.Context, item domain.ItemID, limit int64) ([]domain.Display, error) {
 	return many[domain.Display](t.tx.Query(ctx, selectDisplay+`WHERE item_id = $1 AND status = 'open' AND remaining > 0
-		ORDER BY unit_price, id LIMIT $2 FOR UPDATE`, item, limit))
+		ORDER BY unit_price, coalesce((SELECT r.price FROM shops s JOIN reference_prices r ON r.parcel_id = s.parcel_id
+			WHERE s.id = displays.shop_id), 0) DESC, id LIMIT $2 FOR UPDATE`, item, limit))
+}
+
+func (t transaction) SaveReferencePrices(ctx context.Context, date int64, prices map[domain.ParcelID]domain.Money) error {
+	parcels, values := make([]string, 0, len(prices)), make([]int64, 0, len(prices))
+	for parcel, price := range prices {
+		parcels, values = append(parcels, string(parcel)), append(values, int64(price))
+	}
+	// 同時に届いても待ち合わないよう、常に区画の順で保存する
+	_, err := t.tx.Exec(ctx, `INSERT INTO reference_prices (parcel_id, price, date)
+		SELECT p.parcel_id, p.price, $3 FROM unnest($1::uuid[], $2::bigint[]) AS p (parcel_id, price) ORDER BY 1
+		ON CONFLICT (parcel_id) DO UPDATE SET price = excluded.price, date = excluded.date
+		WHERE reference_prices.date <= excluded.date`, parcels, values, date)
+	return err
 }
 
 func (t transaction) LockStalledDisplays(ctx context.Context, before time.Time, limit int) ([]domain.Display, error) {

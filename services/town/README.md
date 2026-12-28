@@ -6,6 +6,8 @@
 
 通知には版があり、保存済みの版より新しい通知だけを使います。同じ通知が重複しても、順序が入れ替わっても、結果は変わりません。撤去された設備は、版だけを残して地図から外します。
 
+新しい人口を保存すると、景観の段階を `town.landscape_updated` で知らせます。Landが参考地価の計算に使います（[ADR 0020](../../docs/adr/0020-reference-price.md)）。
+
 - API: [contracts/openapi/town.yaml](../../contracts/openapi/town.yaml)
 - イベント: [contracts/events](../../contracts/events/README.md)
 - 所有データ: [データ所有権](../../docs/architecture/data-ownership.md)

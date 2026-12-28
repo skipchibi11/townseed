@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/jackc/pgx/v5/stdlib"
 	"github.com/pressly/goose/v3"
@@ -46,3 +47,10 @@ func Migrate(ctx context.Context, pool *pgxpool.Pool) error {
 type Store struct{ pool *pgxpool.Pool }
 
 func NewStore(pool *pgxpool.Pool) *Store { return &Store{pool} }
+
+// inTx はfnを1つのトランザクションで実行し、エラーならすべて取り消す。
+func (s *Store) inTx(ctx context.Context, fn func(transaction) error) error {
+	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error { return fn(transaction{tx}) })
+}
+
+type transaction struct{ tx pgx.Tx }

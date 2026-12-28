@@ -48,15 +48,26 @@ type Tx interface {
 	CountUnowned(ctx context.Context) (starters, forSale int, err error)
 	SaveTown(ctx context.Context, town domain.Town) error
 	AddParcels(ctx context.Context, parcels []domain.Parcel) error
+	// SaveFacility と SaveLandscape は、保存済みの版より新しいときだけ上書きする。
+	SaveFacility(ctx context.Context, parcel domain.ParcelID, kind string, removed bool, version int64) error
+	SaveLandscape(ctx context.Context, stage, version int64) error
+	// HasUnpricedParcel は、参考地価を計算したことのない、川以外の区画があるかを返す。
+	HasUnpricedParcel(ctx context.Context) (bool, error)
+	// ListPlaces は、すべての区画の場所と、今の景観の段階を返す。
+	ListPlaces(ctx context.Context) (places []domain.Place, stage int64, err error)
+	SaveReferencePrices(ctx context.Context, prices []domain.ReferencePrice) error
 	AppendEvent(ctx context.Context, event Event) error
 }
 
 type Service struct {
-	store Store
-	now   Clock
+	store    Store
+	now      Clock
+	calendar domain.Calendar
 }
 
-func NewService(store Store, now Clock) *Service { return &Service{store, now} }
+func NewService(store Store, now Clock, calendar domain.Calendar) *Service {
+	return &Service{store, now, calendar}
+}
 
 func (s *Service) ListParcels(ctx context.Context) ([]domain.Parcel, error) {
 	return s.store.ListParcels(ctx)
@@ -89,6 +100,14 @@ func (s *Service) HandleEvent(ctx context.Context, event InboundEvent) error {
 		return handle(ctx, s, event, func(tx Tx, data transferCheckedData) error {
 			return s.checkParcel(ctx, tx, domain.User(user), data)
 		})
+	case "production.workshop_updated.v1", "shop.shop_updated.v1":
+		kind := "workshop"
+		if event.Type == "shop.shop_updated.v1" {
+			kind = "shop"
+		}
+		return handle(ctx, s, event, func(tx Tx, data facilityUpdatedData) error { return s.saveFacility(ctx, tx, kind, data) })
+	case "town.landscape_updated.v1":
+		return handle(ctx, s, event, func(tx Tx, data landscapeUpdatedData) error { return s.saveLandscape(ctx, tx, data) })
 	case "wallet.hold_placed.v1":
 		return handle(ctx, s, event, func(tx Tx, data holdData) error {
 			return s.fundsHeld(ctx, tx, data.HoldID)

@@ -276,6 +276,9 @@ func TestParcelPurchase(t *testing.T) {
 	}
 	buy(parcels[0], "farmland", "completed")
 	buy(parcels[1], "business", "completed")
+	if p := parcelOf(t, token, parcels[0]); p["lastSalePrice"] != 500.0 || p["referencePrice"] == nil {
+		t.Fatalf("prices of the purchased parcel = %v", p)
+	}
 	if reason := buy(parcels[2], "farmland", "cancelled")["cancelReason"]; reason != "insufficient_funds" {
 		t.Fatalf("cancel reason = %v", reason)
 	}

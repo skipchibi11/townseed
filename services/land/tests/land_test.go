@@ -27,7 +27,7 @@ func TestStarterParcelGrant(t *testing.T) {
 	if _, err := pool.Exec(t.Context(), "UPDATE parcels SET owner_id = NULL, land_use = NULL, asking_price = NULL, version = 0"); err != nil {
 		t.Fatal(err)
 	}
-	service := application.NewService(persistence.NewStore(pool), time.Now)
+	service := application.NewService(persistence.NewStore(pool), time.Now, domain.Calendar{Rate: 24})
 	handler := httpapi.NewHandler(service, pool, authenticate, slog.New(slog.DiscardHandler))
 
 	// 重複配信でも、別のイベントとして再通知されても、付与は1回だけ

@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"strconv"
 	"sync"
 	"syscall"
 	"time"
@@ -16,6 +17,7 @@ import (
 	"cloud.google.com/go/pubsub/v2"
 
 	"github.com/townseed/townseed/services/land/internal/application"
+	"github.com/townseed/townseed/services/land/internal/domain"
 	"github.com/townseed/townseed/services/land/internal/infrastructure/messaging"
 	"github.com/townseed/townseed/services/land/internal/infrastructure/persistence"
 	httpapi "github.com/townseed/townseed/services/land/internal/presentation/http"
@@ -34,7 +36,7 @@ func run(logger *slog.Logger) error {
 	defer stop()
 
 	env := map[string]string{}
-	for _, name := range []string{"DATABASE_URL", "PUBSUB_PROJECT", "AUTH_ISSUER", "AUTH_AUDIENCE", "AUTH_JWKS_URL"} {
+	for _, name := range []string{"DATABASE_URL", "PUBSUB_PROJECT", "AUTH_ISSUER", "AUTH_AUDIENCE", "AUTH_JWKS_URL", "GAME_EPOCH", "GAME_TIME_RATE"} {
 		if env[name] = os.Getenv(name); env[name] == "" {
 			return fmt.Errorf("%s is required", name)
 		}
@@ -54,7 +56,15 @@ func run(logger *slog.Logger) error {
 	}
 	store := persistence.NewStore(pool)
 
-	service := application.NewService(store, time.Now)
+	epoch, err := time.Parse(time.RFC3339, env["GAME_EPOCH"])
+	if err != nil {
+		return fmt.Errorf("GAME_EPOCH: %w", err)
+	}
+	rate, err := strconv.ParseInt(env["GAME_TIME_RATE"], 10, 64)
+	if err != nil || rate < 1 {
+		return errors.New("GAME_TIME_RATE must be a positive integer")
+	}
+	service := application.NewService(store, time.Now, domain.Calendar{Epoch: epoch, Rate: rate})
 
 	if err := service.AnnounceTown(ctx); err != nil {
 		return err
@@ -84,6 +94,9 @@ func run(logger *slog.Logger) error {
 		messaging.RunSubscriber(ctx, client, "land.shop-events", service.HandleEvent, logger)
 	})
 	background.Go(func() {
+		messaging.RunSubscriber(ctx, client, "land.town-events", service.HandleEvent, logger)
+	})
+	background.Go(func() {
 		every(ctx, 10*time.Second, func() {
 			count, err := service.ResendStalledPurchases(ctx)
 			if err != nil && ctx.Err() == nil {
@@ -100,6 +113,9 @@ func run(logger *slog.Logger) error {
 				logger.Error("expanding the town failed", "error", err)
 			} else if expanded {
 				logger.Info("the town expanded")
+			}
+			if err := service.UpdateReferencePrices(ctx); err != nil && ctx.Err() == nil {
+				logger.Error("updating reference prices failed", "error", err)
 			}
 		})
 	})

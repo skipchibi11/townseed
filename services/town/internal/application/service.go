@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"time"
 
 	"github.com/townseed/townseed/services/town/internal/domain"
 )
@@ -42,6 +43,12 @@ type Population struct {
 	Version    int64 `json:"version"`
 }
 
+// landscapeUpdatedData は、人口から決めた景観の段階。版は人口のものを使う。
+type landscapeUpdatedData struct {
+	Stage   int   `json:"stage"`
+	Version int64 `json:"version"`
+}
+
 // Scenery は街の様子。人口がまだ届いていなければ、Populationは0になる。
 type Scenery struct {
 	Population int64
@@ -55,13 +62,20 @@ type Store interface {
 	SaveField(ctx context.Context, field Field) error
 	SaveWorkshop(ctx context.Context, workshop Workshop) error
 	SaveShop(ctx context.Context, shop Shop) error
-	SavePopulation(ctx context.Context, population Population) error
+	// SavePopulation は、人口を上書きしたときだけ、eventも同時に記録する。
+	SavePopulation(ctx context.Context, population Population, event Event) error
 	Scenery(ctx context.Context) (Scenery, error)
 }
 
-type Service struct{ store Store }
+// Clock は現在時刻を返す。
+type Clock func() time.Time
 
-func NewService(store Store) *Service { return &Service{store} }
+type Service struct {
+	store Store
+	now   Clock
+}
+
+func NewService(store Store, now Clock) *Service { return &Service{store, now} }
 
 func (s *Service) Scenery(ctx context.Context) (Scenery, error) { return s.store.Scenery(ctx) }
 
@@ -78,9 +92,15 @@ func (s *Service) HandleEvent(ctx context.Context, event InboundEvent) error {
 	case "shop.shop_updated.v1":
 		return save(ctx, event, s.store.SaveShop, func(s Shop) int64 { return s.Version })
 	case "population.population_updated.v1":
-		return save(ctx, event, s.store.SavePopulation, func(p Population) int64 { return p.Version })
+		return save(ctx, event, s.savePopulation, func(p Population) int64 { return p.Version })
 	}
 	return nil
+}
+
+// savePopulation は人口を保存し、景観の段階を知らせる。通知が失われても次の日に追いつくよう、段階が変わらなくても知らせる。
+func (s *Service) savePopulation(ctx context.Context, p Population) error {
+	data := landscapeUpdatedData{domain.LandscapeFor(p.Population).Stage, p.Version}
+	return s.store.SavePopulation(ctx, p, newEvent(ctx, s.now(), "town.landscape_updated.v1", "town", data))
 }
 
 func save[T any](ctx context.Context, event InboundEvent, store func(context.Context, T) error, version func(T) int64) error {
