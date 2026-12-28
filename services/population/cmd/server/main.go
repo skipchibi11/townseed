@@ -72,26 +72,45 @@ func run(logger *slog.Logger) error {
 	}
 	defer client.Close()
 
+	// 依頼の結果が届いたら、次の確認を待たずに続きを進める。停止中に過ぎた日にも早く追いつく
+	wake := make(chan struct{}, 1)
+	handleResult := func(ctx context.Context, event application.InboundEvent) error {
+		if err := service.HandleEvent(ctx, event); err != nil {
+			return err
+		}
+		switch event.Type {
+		case "wallet.allowance_completed.v1", "building.rent_completed.v1", "shop.purchase_completed.v1":
+			select {
+			case wake <- struct{}{}:
+			default: // すでに知らせている
+			}
+		}
+		return nil
+	}
+
 	var background sync.WaitGroup
 	background.Go(func() { messaging.RunRelay(ctx, client, store, logger) })
 	background.Go(func() {
 		messaging.RunSubscriber(ctx, client, "population.land-events", service.HandleEvent, logger)
 	})
 	background.Go(func() {
-		messaging.RunSubscriber(ctx, client, "population.wallet-events", service.HandleEvent, logger)
+		messaging.RunSubscriber(ctx, client, "population.wallet-events", handleResult, logger)
 	})
 	background.Go(func() {
-		messaging.RunSubscriber(ctx, client, "population.shop-events", service.HandleEvent, logger)
+		messaging.RunSubscriber(ctx, client, "population.shop-events", handleResult, logger)
 	})
 	background.Go(func() {
-		every(ctx, time.Second, func() {
+		messaging.RunSubscriber(ctx, client, "population.building-events", handleResult, logger)
+	})
+	background.Go(func() {
+		every(ctx, time.Second, wake, func() {
 			if _, err := service.Advance(ctx); err != nil && ctx.Err() == nil {
 				logger.Error("advancing the population failed", "error", err)
 			}
 		})
 	})
 	background.Go(func() {
-		every(ctx, 10*time.Second, func() {
+		every(ctx, 10*time.Second, nil, func() {
 			count, err := service.ResendStalled(ctx)
 			if err != nil && ctx.Err() == nil {
 				logger.Error("resending stalled requests failed", "error", err)
@@ -127,8 +146,8 @@ func run(logger *slog.Logger) error {
 	return err
 }
 
-// every は、ctxが終わるまで、fnを一定の間隔で呼ぶ。前の呼び出しが終わるまで次を始めない。
-func every(ctx context.Context, interval time.Duration, fn func()) {
+// every は、ctxが終わるまで、fnを一定の間隔と、wakeが届いたときに呼ぶ。前の呼び出しが終わるまで次を始めない。
+func every(ctx context.Context, interval time.Duration, wake <-chan struct{}, fn func()) {
 	ticker := time.NewTicker(interval)
 	defer ticker.Stop()
 	for {
@@ -136,6 +155,8 @@ func every(ctx context.Context, interval time.Duration, fn func()) {
 		case <-ctx.Done():
 			return
 		case <-ticker.C:
+			fn()
+		case <-wake:
 			fn()
 		}
 	}

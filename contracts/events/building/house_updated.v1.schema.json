@@ -1,0 +1,98 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "building.house_updated.v1",
+  "description": "住宅の様子が変わった。建築の開始、完成、撤去のときに、変わった後の状態を知らせる",
+  "type": "object",
+  "required": [
+    "eventId",
+    "eventType",
+    "occurredAt",
+    "aggregateId",
+    "correlationId",
+    "data"
+  ],
+  "properties": {
+    "eventId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "eventType": {
+      "const": "building.house_updated.v1"
+    },
+    "occurredAt": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "aggregateId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "correlationId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "data": {
+      "type": "object",
+      "required": [
+        "houseId",
+        "parcelId",
+        "completed",
+        "version"
+      ],
+      "properties": {
+        "houseId": {
+          "type": "string",
+          "format": "uuid",
+          "description": "住宅ID"
+        },
+        "parcelId": {
+          "type": "string",
+          "format": "uuid",
+          "description": "区画ID"
+        },
+        "completed": {
+          "type": "boolean",
+          "description": "完成しているか。建築中か、撤去したならfalse"
+        },
+        "removed": {
+          "type": "boolean",
+          "description": "住宅を撤去したか。ない場合はfalseとみなす"
+        },
+        "version": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "区画ごとに増える版。撤去して建て直しても続きから数える。古い通知を見分けるために使う"
+        }
+      }
+    }
+  },
+  "examples": [
+    {
+      "eventId": "0199f6c2-0000-7000-8000-00000000000a",
+      "eventType": "building.house_updated.v1",
+      "occurredAt": "2026-12-28T13:00:00Z",
+      "aggregateId": "0199f6c2-0000-7000-8000-000000000004",
+      "correlationId": "0199f6c2-0000-7000-8000-00000000000b",
+      "data": {
+        "houseId": "0199f6c2-0000-7000-8000-000000000004",
+        "parcelId": "0199f6c2-0000-7000-8000-000000000001",
+        "completed": true,
+        "version": 2
+      }
+    },
+    {
+      "eventId": "0199f6c2-0000-7000-8000-00000000000a",
+      "eventType": "building.house_updated.v1",
+      "occurredAt": "2026-12-28T13:00:00Z",
+      "aggregateId": "0199f6c2-0000-7000-8000-000000000004",
+      "correlationId": "0199f6c2-0000-7000-8000-00000000000b",
+      "data": {
+        "houseId": "0199f6c2-0000-7000-8000-000000000004",
+        "parcelId": "0199f6c2-0000-7000-8000-000000000001",
+        "completed": false,
+        "removed": true,
+        "version": 3
+      }
+    }
+  ]
+}

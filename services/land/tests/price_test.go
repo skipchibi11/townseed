@@ -16,6 +16,9 @@ func stateEvent(eventType, format string, args ...any) application.InboundEvent 
 	return application.InboundEvent{ID: uuid.New().String(), Type: eventType + ".v1", Data: fmt.Appendf(nil, format, args...)}
 }
 
+// rawState は、書式の%sにそのまま埋め込むJSONの一部。
+type rawState string
+
 func (l *land) updatePrices() {
 	l.Helper()
 	if err := l.service.UpdateReferencePrices(l.Context()); err != nil {
@@ -90,6 +93,17 @@ func TestReferencePrices(t *testing.T) {
 	l.expectPrices(center, 625.0, nil)
 	if n := l.announcements(); n != 3 {
 		t.Fatalf("announcements = %d, want 3", n)
+	}
+
+	// 住宅は、完成してから数え、撤去すると数えない
+	for i, step := range []struct {
+		state string
+		want  float64
+	}{{`"completed":false`, 625}, {`"completed":true`, 640}, {`"completed":false,"removed":true`, 625}} {
+		l.deliver(stateEvent("building.house_updated", `{"parcelId":%q,%s,"version":`+fmt.Sprint(i+1)+`}`, l.parcelAt(11, 4), rawState(step.state)))
+		l.now = l.now.Add(time.Hour)
+		l.updatePrices()
+		l.expectPrices(center, step.want, nil)
 	}
 
 	// 街が広がると、次の日を待たずに、増えた区画だけを計算する

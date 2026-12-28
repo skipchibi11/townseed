@@ -1,0 +1,136 @@
+openapi: 3.1.0
+info:
+  title: Townseed Building API
+  version: 1.0.0
+  description: 住宅の建築と入居。代金と家賃はWalletが確定する。
+servers:
+  - url: http://127.0.0.1:8093
+    description: ローカル環境
+security:
+  - player: []
+paths:
+  /v1/houses:
+    get:
+      operationId: listHouses
+      summary: 自分の住宅と現在のゲーム内時間。区画ごとに最新の1件で、建築を取り消したものを含む
+      responses:
+        "200":
+          description: 住宅の一覧
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [gameTime, price, seconds, rent, residentsPerHouse, houses]
+                properties:
+                  gameTime: { $ref: "#/components/schemas/GameTime" }
+                  price: { type: integer, format: int64, minimum: 1, description: 今、新しく建てるときの価格（シード） }
+                  seconds: { type: integer, format: int64, minimum: 1, description: 今、新しく建てるときにかかるゲーム内の秒数 }
+                  rent: { type: integer, format: int64, minimum: 1, description: 入居中の家1軒の、1日の家賃（シード） }
+                  residentsPerHouse: { type: integer, format: int64, minimum: 1, description: 1軒に住む人数 }
+                  houses: { type: array, items: { $ref: "#/components/schemas/House" } }
+        # unauthenticated
+        "401": { $ref: "#/components/responses/Error" }
+    post:
+      operationId: buildHouse
+      summary: 自分の住宅地への建築を受け付ける。代金を確保できると始まり、できなければ取り消される
+      parameters:
+        - { $ref: "#/components/parameters/IdempotencyKey" }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [parcelId]
+              properties:
+                parcelId: { type: string, format: uuid }
+      responses:
+        "202":
+          description: 受け付けた。同じキーの再送には最初の建築を返す
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/House" }
+        # invalid_request、idempotency_key_required
+        "400": { $ref: "#/components/responses/Error" }
+        # unauthenticated
+        "401": { $ref: "#/components/responses/Error" }
+        # not_owner
+        "403": { $ref: "#/components/responses/Error" }
+        # parcel_not_found。購入の直後は届いていないことがある
+        "404": { $ref: "#/components/responses/Error" }
+        # not_residential、house_exists、parcel_in_transfer（売買の手続き中）
+        "409": { $ref: "#/components/responses/Error" }
+        # idempotency_key_reused
+        "422": { $ref: "#/components/responses/Error" }
+  /livez:
+    get:
+      operationId: getLiveness
+      summary: プロセスが応答できるか。依存先は確認しない
+      security: []
+      responses:
+        "200": { $ref: "#/components/responses/Health" }
+  /readyz:
+    get:
+      operationId: getReadiness
+      summary: データベースに到達でき、リクエストを処理できるか
+      security: []
+      responses:
+        "200": { $ref: "#/components/responses/Health" }
+        "503": { $ref: "#/components/responses/Health" }
+components:
+  parameters:
+    IdempotencyKey: { name: Idempotency-Key, in: header, required: true, schema: { type: string, format: uuid } }
+  securitySchemes:
+    player:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: 外部IdPが発行したトークン。subをプレイヤーIDとして扱う
+  responses:
+    Health:
+      description: 稼働状態
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [status]
+            properties:
+              status: { type: string, enum: [ok, unavailable] }
+    Error:
+      description: エラー
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+  schemas:
+    Error:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: object
+          required: [code, message]
+          properties:
+            code: { type: string, description: プログラムで判別するための値 }
+            message: { type: string, description: 画面に表示できる説明 }
+    GameTime:
+      type: object
+      required: [seconds, rate]
+      properties:
+        seconds: { type: integer, format: int64, description: ゲーム内の起点から経過したゲーム内の秒数 }
+        rate: { type: integer, format: int64, description: 現実の1秒で進むゲーム内の秒数 }
+    House:
+      type: object
+      required: [id, parcelId, price, status, cancelReason, startedAt, completesAt, occupied]
+      properties:
+        id: { type: string, format: uuid }
+        parcelId: { type: string, format: uuid }
+        price: { type: integer, format: int64, minimum: 1, description: 受け付けた時点の建築の価格 }
+        status:
+          type: string
+          enum: [pending, building, completed, cancelled]
+          description: 代金の確保待ち、建築中、完成、取り消し
+        cancelReason: { type: [string, "null"], enum: [insufficient_funds, account_not_found, null], description: 取り消した理由。取り消しでなければnull }
+        startedAt: { type: [integer, "null"], format: int64, description: 建築を始めたゲーム内時間（秒）。始まるまでnull }
+        completesAt: { type: [integer, "null"], format: int64, description: 完成するゲーム内時間（秒）。始まるまでnull }
+        occupied: { type: boolean, description: 最後に家賃を計算した日に、住民が住んでいたか。falseなら空き家か、まだ計算していない }

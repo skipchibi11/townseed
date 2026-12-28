@@ -76,7 +76,7 @@ components:
       required: [population, limit, satisfaction, demands]
       properties:
         population: { type: integer, format: int64, minimum: 20, description: 今日の人口 }
-        limit: { type: integer, format: int64, minimum: 20, description: 人口の上限。所有者のいる区画が増えると上がる }
+        limit: { type: integer, format: int64, minimum: 20, description: 人口の上限。所有者のいる区画と、完成した住宅が増えると上がる }
         satisfaction:
           description: 前の日に住民が欲しがった数のうち、買えた割合（百分率、端数は切り捨て）。買い物の記録がなければnull
           type: [integer, "null"]

@@ -6,6 +6,8 @@ const (
 	MinPopulation = 20
 	// ResidentsPerParcel は、所有者のいる区画1つにつき増える、人口の上限。
 	ResidentsPerParcel = 5
+	// ResidentsPerHouse は、完成した住宅1軒につき増える、人口の上限。空き家も数える。
+	ResidentsPerHouse = 15
 
 	growAt         = 60 // 満足度がこの割合以上なら増える
 	shrinkBelow    = 30 // 満足度がこの割合未満なら減る
@@ -31,8 +33,13 @@ type Demand struct {
 	Quantity int64
 }
 
-// Limit は、所有者のいる区画の数から、人口の上限を返す。
-func Limit(parcels int64) int64 { return MinPopulation + parcels*ResidentsPerParcel }
+// Homes は、人口の上限を決める、所有者のいる区画と、完成した住宅の数。
+type Homes struct{ Parcels, Houses int64 }
+
+// Limit は人口の上限を返す。
+func (h Homes) Limit() int64 {
+	return MinPopulation + h.Parcels*ResidentsPerParcel + h.Houses*ResidentsPerHouse
+}
 
 // Census は、ゲーム内の1日の人口と買い物。Wantedは住民が欲しがった数、Boughtはそのうち買えた数。
 // Hoursは、その日のうち、買い物を依頼した時間数。

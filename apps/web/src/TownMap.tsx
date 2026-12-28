@@ -1,12 +1,12 @@
 import { useEffect, useRef } from "react";
 import type { CropId, Stage } from "./api";
-import type { Facilities, TileLook } from "./game";
+import type { Facilities, HouseLook, TileLook } from "./game";
 import type { MapShop } from "./residents";
 import type { TownScene } from "./TownScene";
 
 /** mineは、自分の区画か。 */
 /** offeredは、所有者が売り出しているか。 */
-export type Tile = { id: string; x: number; y: number; look: TileLook; mine?: boolean; offered?: boolean; crop?: CropId; facilities?: Facilities };
+export type Tile = { id: string; x: number; y: number; look: TileLook; mine?: boolean; offered?: boolean; crop?: CropId; facilities?: Facilities; house?: HouseLook };
 
 /** walkersは、道を歩く住民の数。stageは、道の景観の段階。取得できない間はundefined。 */
 type Props = { tiles: Tile[]; shops: MapShop[]; walkers: number; stage: Stage | undefined; selected: string | null; onSelect: (id: string) => void };

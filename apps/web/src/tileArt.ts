@@ -1,5 +1,5 @@
 import type { CropId, Stage } from "./api";
-import type { Facilities, TileLook } from "./game";
+import type { Facilities, HouseLook, TileLook } from "./game";
 import type { RoadTile } from "./streets";
 
 // マスのドット絵。1ドットずつ塗るだけで、Phaserには依存しない。
@@ -165,6 +165,20 @@ const signpost = [
   "....nbn....",
 ];
 
+const housePlan = [
+  "nnnnnnnnnnn",
+  "nwwwwmwwwwn",
+  "nwwwmrmwwwn",
+  "nwwmrrrmwwn",
+  "nwmrrrrrmwn",
+  "nwwnTnTnwwn",
+  "nwwnTnnnwwn",
+  "nnnnnnnnnnn",
+  "....nbn....",
+  "....nbn....",
+  "....nbn....",
+];
+
 const saleSign = [
   "nnnnnnnnn",
   "nwwwwwwwn",
@@ -204,7 +218,7 @@ export function paintSaleSign(c: Dots) {
 }
 
 /** 地面の上の物。自分の区画（mine）は柵で囲む。地面は、人が手前のマスに隠れないよう、paintGroundで別に描く。 */
-export function paintTile(c: Dots, look: Exclude<TileLook, "business">, crop: CropId | undefined, variant: number, mine = false) {
+export function paintTile(c: Dots, look: Exclude<TileLook, "business" | "residential">, crop: CropId | undefined, variant: number, mine = false) {
   if (look === "water") return paintWater(c, variant);
   if (look === "grass") return paintMeadow(c, variant);
   if (look === "sale") {
@@ -419,6 +433,118 @@ export function paintBusiness(c: Dots, { workshop, shop }: Facilities, mine = fa
   if (mine) fence(c);
   if (workshop) paintWorkshop(c, 18, workshop === "working");
   if (shop) paintShop(c, 46, shop === "stocked");
+}
+
+/** 屋根の色の組。左の面、左の面の筋、右の面、右の面の筋。 */
+const roofs = [
+  ["#e58a63", "#c96f4c", "#bf6243", "#a04f35"],
+  ["#7fa6cf", "#658cb6", "#5a80aa", "#476a91"],
+  ["#8fbf7a", "#74a561", "#669854", "#527f43"],
+  ["#d99ab0", "#c07f97", "#b57089", "#985a71"],
+] as const;
+export const houseColors = roofs.length;
+
+/** 住宅地。住宅がなければ、縄を張った空き地に予定の看板を立てる。colorは屋根の色の番号。 */
+export function paintResidential(c: Dots, house: HouseLook | undefined, color: number, mine = false) {
+  if (mine) fence(c);
+  if (!house) {
+    lotRope(c);
+    return stamp(c, housePlan, CX, TILE_TOP + 20);
+  }
+  const base = TILE_TOP + 21; // 家の手前の角。売り出しの札を立てる場所を空ける
+  if (house === "building") return paintConstruction(c, base);
+  paintHouse(c, base, roofs[color % houseColors]!);
+}
+
+/** 空き地の四隅のくいと、手前の2辺の縄。 */
+function lotRope(c: Dots) {
+  for (let d = 0; d < 22; d++) {
+    const y = TILE_TOP + 27 - Math.floor(d / 2);
+    for (const x of [CX - 1 - d, CX + d]) dot(c, "#f5d9a4", x, y - 4 + (d % 11 > 2 && d % 11 < 9 ? 1 : 0));
+  }
+  for (const [x, y] of [[CX, 28], [CX - 22, 17], [CX + 22, 17]] as const) {
+    dot(c, "#6e4a30", x - 1, TILE_TOP + y - 6, 3, 7);
+    dot(c, "#d3a26c", x - 1, TILE_TOP + y - 6, 2, 6);
+  }
+}
+
+const HOUSE = 17; // 住宅の横幅の半分
+
+function paintHouse(c: Dots, base: number, [left, leftLine, right, rightLine]: (typeof roofs)[number]) {
+  const height = 13;
+  for (let d = 0; d < HOUSE; d++) {
+    const y = base - Math.floor(d / 2);
+    for (const [x, wall, foot] of [[CX - 1 - d, "#fff6df", "#b9ab94"], [CX + d, "#ead9b8", "#978a76"]] as const) {
+      dot(c, wall, x, y - height, 1, height);
+      dot(c, foot, x, y - 1, 1, 2);
+    }
+  }
+  // 左の壁に扉と窓、右の壁に窓を2つ
+  for (let i = 0; i < 6; i++) {
+    const y = base - Math.floor((3 + i) / 2);
+    dot(c, "#6e4a30", CX - 4 - i, y - 10, 1, 10);
+    if (i > 0 && i < 5) dot(c, i === 4 ? "#a8744a" : "#c98f58", CX - 4 - i, y - 9, 1, 9);
+  }
+  dot(c, "#ffd95c", CX - 6, base - 6);
+  for (const [side, from] of [[-1, 11], [1, 3], [1, 10]] as const) {
+    for (let i = 0; i < 5; i++) {
+      const x = side < 0 ? CX - 1 - from - i : CX + from + i;
+      const y = base - Math.floor((from + i) / 2);
+      dot(c, "#fffdf0", x, y - 10, 1, 6);
+      if (i > 0 && i < 4) dot(c, i === 2 ? "#fffdf0" : "#8cc4e0", x, y - 9, 1, 4);
+      dot(c, i % 2 ? "#e8705c" : "#4f9a45", x, y - 4);
+    }
+  }
+
+  dot(c, "#8c5a45", CX + 6, base - 34, 5, 12);
+  dot(c, "#b5765a", CX + 6, base - 34, 2, 12);
+  dot(c, "#6e4a30", CX + 5, base - 35, 7, 2);
+  const reach = HOUSE + 2;
+  const front = base - 11;
+  const apex = front - 17;
+  for (let d = 0; d < reach; d++) {
+    const top = apex + Math.round((d * 8) / reach);
+    const bottom = front - Math.floor(d / 2);
+    for (let y = top; y <= bottom; y++) {
+      const line = (y + Math.floor(d / 2) - apex) % 4 === 3;
+      dot(c, y === bottom ? "#fffdf0" : line ? leftLine : left, CX - 1 - d, y);
+      dot(c, y === bottom ? "#e6dcc4" : line ? rightLine : right, CX + d, y);
+    }
+  }
+  // 玄関の左右の花
+  flower(c, CX - 15, TILE_TOP + 22, "#ffa6bf");
+  flower(c, CX + 15, TILE_TOP + 22, "#ffd95c");
+}
+
+/** 柱と梁の骨組みと、途中まで張った壁。手前に木材を積む。 */
+function paintConstruction(c: Dots, base: number) {
+  const height = 15;
+  for (let d = 0; d < HOUSE; d++) {
+    const y = base - Math.floor(d / 2);
+    for (const [x, wood, wall] of [[CX - 1 - d, "#dcae6b", "#f5d9a4"], [CX + d, "#b98a50", "#dcbf8b"]] as const) {
+      dot(c, "#b9ab94", x, y - 1, 1, 2);
+      dot(c, wall, x, y - 6 + (d % 3 === 0 ? 1 : 0), 1, 5 - (d % 3 === 0 ? 1 : 0));
+      if (d % 8 < 2) dot(c, wood, x, y - height, 1, height - 1);
+      dot(c, wood, x, y - height, 1, 2);
+      dot(c, wood, x, y - 9);
+      // 奥の2辺の梁と柱
+      const back = base - HOUSE + 1 + Math.floor(d / 2);
+      dot(c, "#a37040", x, back - height, 1, 2);
+      if (d % 8 < 2 && back - height + 2 < y - height) dot(c, "#a37040", x, back - height, 1, y - back);
+    }
+  }
+  // 屋根の骨組み
+  for (let d = 0; d < HOUSE; d += 1) {
+    const y = base - height - 13 + Math.round((d * 9) / HOUSE);
+    if (d % 2 === 0) dot(c, "#dcae6b", CX - 1 - d, y, 1, 2);
+    dot(c, "#dcae6b", CX - 1 - d, y);
+    dot(c, "#b98a50", CX + d, y, 1, 2);
+  }
+  dot(c, "#a37040", CX - 1, base - height - 13, 2, 13);
+  for (let row = 0; row < 3; row++) {
+    dot(c, row % 2 ? "#d3a26c" : "#f0c78f", 12 + row, TILE_TOP + 20 - row * 2, 11 - row * 2, 2);
+    dot(c, "#8a5a3a", 12 + row, TILE_TOP + 20 - row * 2, 1, 2);
+  }
 }
 
 const FACILITY = 13; // 設備の横幅の半分

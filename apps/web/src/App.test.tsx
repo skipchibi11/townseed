@@ -8,7 +8,7 @@ import type { Tile } from "./TownMap";
 vi.mock("./TownMap", () => ({
   TownMap: ({ tiles, shops, onSelect }: { tiles: Tile[]; shops: MapShop[]; onSelect: (id: string) => void }) => (
     <>
-      {tiles.map((tile) => <button key={tile.id} type="button" onClick={() => onSelect(tile.id)}>{[`地図 ${tile.id} ${tile.look}`, tile.crop, tile.facilities?.workshop, tile.facilities?.shop, tile.look !== "sale" && !tile.mine && "他", tile.offered && "売"].filter(Boolean).join(" ")}</button>)}
+      {tiles.map((tile) => <button key={tile.id} type="button" onClick={() => onSelect(tile.id)}>{[`地図 ${tile.id} ${tile.look}`, tile.crop, tile.facilities?.workshop, tile.facilities?.shop, tile.house, tile.look !== "sale" && !tile.mine && "他", tile.offered && "売"].filter(Boolean).join(" ")}</button>)}
       <output>{JSON.stringify(shops)}</output>
     </>
   ),
@@ -43,7 +43,10 @@ beforeEach(() => {
     }),
     "GET /api/shop/v1/shops": () => ({ body: { gameTime: { seconds: 0, rate: 24 }, price: 200, shelves: 3, salesTaxPercent: 10, shops: [] } }),
     "GET /api/shop/v1/goods": () => ({ body: { goods: [{ item: "flour", basePrice: 22 }, { item: "bread", basePrice: 40 }] } }),
-    "GET /api/town/v1/scenery": () => ({ body: { landscape: { stage: 1, nextAt: 50 }, fields: [], workshops: [], shops: [] } }),
+    "GET /api/town/v1/scenery": () => ({ body: { landscape: { stage: 1, nextAt: 50 }, fields: [], workshops: [], shops: [], houses: [] } }),
+    "GET /api/building/v1/houses": () => ({
+      body: { gameTime: { seconds: 0, rate: 24 }, price: 300, seconds: 259_200, rent: 20, residentsPerHouse: 15, houses: [] },
+    }),
     "GET /api/population/v1/population": () => ({
       body: { population: 20, limit: 25, satisfaction: null, demands: [{ item: "bread", quantity: 4 }] },
     }),
@@ -189,7 +192,7 @@ test("出品中の種は、植えられる数に含めない", async () => {
 
 test("選んだ区画の畑を操作する", async () => {
   routes["GET /api/land/v1/parcels"] = () => ({
-    body: { parcels: [{ ...land, id: "parcel", ownership: "mine" }, { ...land, id: "second", ownership: "mine" }] },
+    body: { parcels: [{ ...land, id: "parcel", ownership: "mine", use: "farmland" }, { ...land, id: "second", ownership: "mine", use: "farmland" }] },
   });
   routes["GET /api/farm/v1/fields"] = () => ({
     body: {
@@ -210,6 +213,7 @@ test("選んだ区画の畑を操作する", async () => {
 test.each([
   ["農地", "farmland", "畑を作る"],
   ["商工業地", "business", "加工場を置くと、作物から加工品を作れます"],
+  ["住宅地", "residential", "完成まで約3時間かかります。途中で取り消せません"],
 ])("区画を%sとして購入し、結果を表示する", async (name, use, shown) => {
   let bought = false;
   routes["GET /api/land/v1/parcels"] = () => ({
@@ -346,6 +350,66 @@ test("Productionに接続できなくても、ほかは操作できる", async (
   await openWorkshop(workshop);
 
   expect(screen.getByText("加工場の情報を取得できません")).toBeTruthy();
+  expect(button("市場")).toBeTruthy();
+});
+
+const house = { id: "h", parcelId: "lot", price: 300, status: "building", cancelReason: null, startedAt: 0, completesAt: 3 * 86400, occupied: false };
+
+/** 住宅地を選んだ状態にし、サーバーが返す住宅を入れ替える関数を返す。 */
+async function openHouse(first: object | null) {
+  let current = first;
+  routes["GET /api/land/v1/parcels"] = () => ({ body: { parcels: [{ ...land, id: "lot", ownership: "mine", use: "residential", resale: { askingPrice: null, buybackPrice: 250, inProgress: false } }] } });
+  const { body } = routes["GET /api/building/v1/houses"]!({}) as { body: object };
+  routes["GET /api/building/v1/houses"] = () => ({ body: { ...body, houses: current ? [current] : [] } });
+  await openTown();
+  return (next: object) => {
+    current = next;
+  };
+}
+
+test("住宅を建て、進み具合を示す", async () => {
+  const change = await openHouse(null);
+  routes["POST /api/building/v1/houses"] = (init) => {
+    expect(JSON.parse(String(init.body))).toEqual({ parcelId: "lot" });
+    change(house);
+    return { status: 202, body: { ...house, status: "pending", startedAt: null, completesAt: null } };
+  };
+  expect(button("地図 lot residential")).toBeTruthy();
+
+  fireEvent.click(button("300シードで住宅を建てる"));
+
+  expect(await screen.findByText("住宅を建てています: あと約3時間")).toBeTruthy();
+  expect(screen.getByLabelText("建築の進み具合")).toBeTruthy();
+  expect(button("地図 lot residential building")).toBeTruthy();
+  expect(requests.find((r) => r.route === "POST /api/building/v1/houses")?.key).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "畑を作る" })).toBeNull();
+  expect(screen.getByText("建築中は売れません。住宅も一緒に渡します")).toBeTruthy();
+});
+
+test.each([
+  ["完成して住民がいる", { status: "completed", occupied: true }, "住民が住んでいます", "地図 lot residential completed"],
+  ["空き家", { status: "completed" }, "空き家です", "地図 lot residential completed"],
+  ["期限を過ぎた建築", { completesAt: 0 }, "住宅を建てています: まもなく完成します", "地図 lot residential building"],
+  ["手続き中", { status: "pending", startedAt: null, completesAt: null }, "住宅の建築の手続き中です", "地図 lot residential"],
+  ["取り消し", { status: "cancelled", startedAt: null, completesAt: null }, "代金を確保できず、住宅を建てられませんでした", "地図 lot residential"],
+])("住宅の状態を示す: %s", async (_name, change, shown, tile) => {
+  await openHouse({ ...house, ...change });
+  expect(screen.getByText(shown)).toBeTruthy();
+  expect(button(tile)).toBeTruthy();
+});
+
+test("残高が足りなければ、住宅を建てられない", async () => {
+  routes["GET /api/wallet/v1/account"] = () => ({ body: { balance: 299, held: 0, available: 299 } });
+  await openHouse(null);
+  expect(button("300シードで住宅を建てる").disabled).toBe(true);
+  expect(screen.getByText("残高が足りません")).toBeTruthy();
+});
+
+test("Buildingに接続できなくても、ほかの操作はできる", async () => {
+  routes["GET /api/land/v1/parcels"] = () => ({ body: { parcels: [{ ...land, id: "lot", ownership: "mine", use: "residential" }] } });
+  routes["GET /api/building/v1/houses"] = () => ({ status: 503, body: null });
+  await openTown();
+  expect(screen.getByText("住宅の情報を取得できません")).toBeTruthy();
   expect(button("市場")).toBeTruthy();
 });
 
@@ -648,6 +712,7 @@ test("ほかのプレイヤーの区画を、畑と設備の様子どおりに�
         { ...land, id: "mine", ownership: "mine", use: "farmland" },
         { ...other, id: "bare" }, { ...other, id: "soil" }, { ...other, id: "young" }, { ...other, id: "ripe" },
         { ...other, id: "empty", use: "business" }, { ...other, id: "busy", x: 9, y: 4, use: "business" },
+        { ...other, id: "lot", use: "residential" }, { ...other, id: "frame", use: "residential" }, { ...other, id: "home", use: "residential" },
       ],
     },
   });
@@ -665,6 +730,7 @@ test("ほかのプレイヤーの区画を、畑と設備の様子どおりに�
       ],
       workshops: [{ parcelId: "busy", working: true }],
       shops: [{ parcelId: "busy", ...shops }],
+      houses: [{ parcelId: "frame", completed: false }, { parcelId: "home", completed: true }],
     },
   });
   await openTown();
@@ -677,6 +743,9 @@ test("ほかのプレイヤーの区画を、畑と設備の様子どおりに�
     ["ripe mature wheat", "小麦が実っています"],
     ["empty business", "ほかのプレイヤーの商工業地です", "まだ何もありません"],
     ["busy business working stocked", "加工場で製造しています", "店舗に商品が並んでいます"],
+    ["lot residential", "ほかのプレイヤーの住宅地です", "まだ何もありません"],
+    ["frame residential building", "住宅を建てています"],
+    ["home residential completed", "住宅が建っています"],
   ]) {
     fireEvent.click(button(`地図 ${tile} 他`));
     for (const note of notes) expect(screen.getByText(note)).toBeTruthy();

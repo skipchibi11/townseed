@@ -6,7 +6,7 @@ import { lookCount, paintResident, type Pose, RESIDENT_H, RESIDENT_W } from "./r
 import { type MapShop, type Resident, Residents } from "./residents";
 import { INITIAL_ROWS, type Point, Streets, toView } from "./streets";
 import {
-  ART_H, type Dots, flowersOnly, fountainFrames, hasBench, hasFountain, hasLamp, paintArrow, paintBench, paintBusiness, paintFountain, paintGround, paintLamp, paintMarker, paintRail, paintRoad, paintSaleSign, paintTile,
+  ART_H, type Dots, flowersOnly, fountainFrames, hasBench, hasFountain, hasLamp, houseColors, paintArrow, paintBench, paintBusiness, paintFountain, paintGround, paintLamp, paintMarker, paintRail, paintResidential, paintRoad, paintSaleSign, paintTile,
   TILE_H, TILE_TOP, TILE_W, tileVariant,
 } from "./tileArt";
 
@@ -120,7 +120,7 @@ export class TownScene extends Phaser.Scene {
       sprite.setTexture(texture);
       if (tile.id === selected) {
         this.marker.setPosition(x, y).setVisible(true);
-        const tall = tile.look === "business" ? tile.facilities?.workshop || tile.facilities?.shop : unowned.has(tile.look) && tile.look !== "water";
+        const tall = tile.facilities?.workshop || tile.facilities?.shop || tile.house || (unowned.has(tile.look) && tile.look !== "water");
         this.arrow.setY(tall ? -TILE_TOP + 4 : -14);
       }
     }
@@ -241,7 +241,7 @@ export class TownScene extends Phaser.Scene {
     this.cameras.main.setZoom(ZOOMS[this.zoomIndex]!).centerOn(this.center.x, this.center.y);
   }
 
-  private tileTexture({ x, y, look, mine = false, offered = false, crop, facilities }: Tile, owned: Set<string>): string {
+  private tileTexture({ x, y, look, mine = false, offered = false, crop, facilities, house }: Tile, owned: Set<string>): string {
     let variant = tileVariant(x, y);
     // 畑や設備が木に隠れないようにする
     if ((look === "grass" || look === "sale") && [-1, 0, 1].some((dx) => [-1, 0, 1].some((dy) => owned.has(`${x + dx},${y + dy}`)))) {
@@ -251,6 +251,13 @@ export class TownScene extends Phaser.Scene {
       const { workshop, shop } = facilities ?? {};
       return this.texture(`business-${workshop ?? ""}-${shop ?? ""}-${mine}-${offered}`, TILE_W, ART_H, (dots) => {
         paintBusiness(dots, { workshop, shop }, mine);
+        if (offered) paintSaleSign(dots);
+      });
+    }
+    if (look === "residential") {
+      const color = variant % houseColors;
+      return this.texture(`residential-${house ?? ""}-${color}-${mine}-${offered}`, TILE_W, ART_H, (dots) => {
+        paintResidential(dots, house, color, mine);
         if (offered) paintSaleSign(dots);
       });
     }

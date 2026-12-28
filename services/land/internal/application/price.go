@@ -15,6 +15,11 @@ type facilityUpdatedData struct {
 	Version  int64           `json:"version"`
 }
 
+type houseUpdatedData struct {
+	facilityUpdatedData
+	Completed bool `json:"completed"`
+}
+
 type landscapeUpdatedData struct {
 	Stage   int64 `json:"stage"`
 	Version int64 `json:"version"`
@@ -35,6 +40,12 @@ func (s *Service) saveFacility(ctx context.Context, tx Tx, kind string, data fac
 		return errors.New("version is invalid")
 	}
 	return tx.SaveFacility(ctx, data.ParcelID, kind, data.Removed, data.Version)
+}
+
+// saveHouse は住宅の様子を保存する。完成するまでは、撤去した設備と同じく数えない。
+func (s *Service) saveHouse(ctx context.Context, tx Tx, data houseUpdatedData) error {
+	data.Removed = data.Removed || !data.Completed
+	return s.saveFacility(ctx, tx, "house", data.facilityUpdatedData)
 }
 
 func (s *Service) saveLandscape(ctx context.Context, tx Tx, data landscapeUpdatedData) error {

@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import type { Account, Api, Player } from "./api";
-import { advance, facilitiesLook, fieldLook, formatGameTime, formatMoney, neighborFacilities } from "./game";
+import { advance, facilitiesLook, fieldLook, formatGameTime, formatMoney, houseLook, neighborFacilities, neighborHouse } from "./game";
 import { HistoryPanel } from "./HistoryPanel";
 import { MarketPanel } from "./MarketPanel";
 import { ParcelPanel } from "./ParcelPanel";
@@ -47,18 +47,28 @@ export function TownView({ api, player, onLogout, onUnauthorized }: Props) {
     }),
   );
 
+  const houses = JSON.stringify(
+    (town?.parcels ?? []).flatMap(({ id, ownership, use }) => {
+      if (use !== "residential") return [];
+      const look = ownership === "mine" ? houseLook(town?.housing?.houses.find((h) => h.parcelId === id)) : town?.scenery && neighborHouse(town.scenery, id);
+      return look ? [[id, look]] : [];
+    }),
+  );
+
   const tiles = useMemo<Tile[]>(() => {
     const fields = new Map((JSON.parse(looks) as [string, Tile["look"], Tile["crop"]][]).map(([id, look, crop]) => [id, { look, crop }]));
     const businesses = new Map(JSON.parse(facilities) as [string, Tile["facilities"]][]);
+    const homes = new Map(JSON.parse(houses) as [string, Tile["house"]][]);
     return (parcels ?? []).map(({ id, x, y, terrain, ownership, use, price, resale }) => {
       if (terrain === "water") return { id, x, y, look: "water" };
       if (ownership === "none") return { id, x, y, look: price === null ? "grass" : "sale" };
       const mine = ownership === "mine";
       const offered = price !== null || (resale?.askingPrice ?? null) !== null;
       if (use === "business") return { id, x, y, mine, offered, look: "business", facilities: businesses.get(id) };
+      if (use === "residential") return { id, x, y, mine, offered, look: "residential", house: homes.get(id) };
       return { id, x, y, mine, offered, look: "owned", ...fields.get(id) };
     });
-  }, [parcels, looks, facilities]);
+  }, [parcels, looks, facilities, houses]);
 
   // 店舗が見つからない間は、出入りする住民を描かないだけにする
   const sales = JSON.stringify([

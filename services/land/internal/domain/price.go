@@ -5,16 +5,19 @@ const (
 
 	facilityPercent    = 5
 	maxFacilityPercent = 50
+	housePercent       = 3
+	maxHousePercent    = 30
 	riverPercent       = 10
 	landscapePercent   = 10 // 景観の段階が1つ上がるごと
 )
 
-// Place は、参考地価の計算に使う、区画の場所と設備。
+// Place は、参考地価の計算に使う、区画の場所と、設備と住宅。
 type Place struct {
 	Parcel     ParcelID
 	X, Y       int
 	Terrain    Terrain
 	Facilities int64 // 加工場と店舗の数
+	Houses     int64 // 完成した住宅の数
 	Priced     bool  // 参考地価を計算したことがあるか
 }
 
@@ -25,7 +28,7 @@ type ReferencePrice struct {
 }
 
 // ReferencePrices は、川を除くすべての区画の参考地価を返す。
-// 運営の販売価格を100%とし、周りの設備、隣の川、街の景観の段階（1から）に応じて加える。端数は切り捨てる。
+// 運営の販売価格を100%とし、周りの設備と住宅、隣の川、街の景観の段階（1から）に応じて加える。端数は切り捨てる。
 func ReferencePrices(places []Place, stage int64) []ReferencePrice {
 	at := make(map[[2]int]Place, len(places))
 	for _, place := range places {
@@ -36,15 +39,17 @@ func ReferencePrices(places []Place, stage int64) []ReferencePrice {
 		if place.Terrain != Plain {
 			continue
 		}
-		var facilities int64
+		var facilities, houses int64
 		for dx := -neighborhood; dx <= neighborhood; dx++ {
 			for dy := -neighborhood; dy <= neighborhood; dy++ {
-				if dx != 0 || dy != 0 { // 自分の設備は、周りに含めない
-					facilities += at[[2]int{place.X + dx, place.Y + dy}].Facilities
+				if dx != 0 || dy != 0 { // 自分の設備と住宅は、周りに含めない
+					neighbor := at[[2]int{place.X + dx, place.Y + dy}]
+					facilities += neighbor.Facilities
+					houses += neighbor.Houses
 				}
 			}
 		}
-		percent := 100 + min(facilities*facilityPercent, maxFacilityPercent) + (stage-1)*landscapePercent
+		percent := 100 + min(facilities*facilityPercent, maxFacilityPercent) + min(houses*housePercent, maxHousePercent) + (stage-1)*landscapePercent
 		if at[[2]int{place.X - 1, place.Y}].Terrain == Water || at[[2]int{place.X + 1, place.Y}].Terrain == Water ||
 			at[[2]int{place.X, place.Y - 1}].Terrain == Water || at[[2]int{place.X, place.Y + 1}].Terrain == Water {
 			percent += riverPercent

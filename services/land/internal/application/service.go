@@ -95,7 +95,7 @@ func (s *Service) HandleEvent(ctx context.Context, event InboundEvent) error {
 			}
 			return s.grantStarterParcel(ctx, tx, data.PlayerID)
 		})
-	case "farm.transfer_checked.v1", "production.transfer_checked.v1", "shop.transfer_checked.v1":
+	case "farm.transfer_checked.v1", "production.transfer_checked.v1", "shop.transfer_checked.v1", "building.transfer_checked.v1":
 		user, _, _ := strings.Cut(event.Type, ".")
 		return handle(ctx, s, event, func(tx Tx, data transferCheckedData) error {
 			return s.checkParcel(ctx, tx, domain.User(user), data)
@@ -106,6 +106,8 @@ func (s *Service) HandleEvent(ctx context.Context, event InboundEvent) error {
 			kind = "shop"
 		}
 		return handle(ctx, s, event, func(tx Tx, data facilityUpdatedData) error { return s.saveFacility(ctx, tx, kind, data) })
+	case "building.house_updated.v1":
+		return handle(ctx, s, event, func(tx Tx, data houseUpdatedData) error { return s.saveHouse(ctx, tx, data) })
 	case "town.landscape_updated.v1":
 		return handle(ctx, s, event, func(tx Tx, data landscapeUpdatedData) error { return s.saveLandscape(ctx, tx, data) })
 	case "wallet.hold_placed.v1":

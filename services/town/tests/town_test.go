@@ -19,7 +19,7 @@ import (
 )
 
 func TestScenery(t *testing.T) {
-	pool := openDatabase(t, "fields, workshops, shops, population, outbox")
+	pool := openDatabase(t, "fields, workshops, shops, houses, population, outbox")
 	service := application.NewService(persistence.NewStore(pool), time.Now)
 	handler := httpapi.NewHandler(service, pool, authenticate, slog.New(slog.DiscardHandler))
 	handle := func(eventType, format string, args ...any) error {
@@ -32,10 +32,10 @@ func TestScenery(t *testing.T) {
 			t.Fatalf("got %d %s\nwant %s", code, got, want)
 		}
 	}
-	expect(`{"fields":[],"landscape":{"nextAt":50,"stage":1},"shops":[],"workshops":[]}`)
+	expect(`{"fields":[],"houses":[],"landscape":{"nextAt":50,"stage":1},"shops":[],"workshops":[]}`)
 
 	// 順序が入れ替わり、重複しながら同時に届いても、最も新しい版の様子になる
-	field, workshop, shop := uuid.New().String(), uuid.New().String(), uuid.New().String()
+	field, workshop, shop, house := uuid.New().String(), uuid.New().String(), uuid.New().String(), uuid.New().String()
 	var wg sync.WaitGroup
 	const latest = 20
 	for _, i := range rand.Perm(2 * latest) {
@@ -49,6 +49,7 @@ func TestScenery(t *testing.T) {
 				handle("farm.field_updated.v1", `{"fieldId":%q,"parcelId":%q,%s,"version":%d}`, uuid.New().String(), field, crop, version),
 				handle("production.workshop_updated.v1", `{"workshopId":%q,"parcelId":%q,"working":%t,"version":%d}`, uuid.New().String(), workshop, version%2 == 0, version),
 				handle("shop.shop_updated.v1", `{"shopId":%q,"parcelId":%q,"stocked":%t,"visits":%d,"version":%d}`, uuid.New().String(), shop, version%2 == 0, version, version),
+				handle("building.house_updated.v1", `{"houseId":%q,"parcelId":%q,"completed":%t,"version":%d}`, uuid.New().String(), house, version%2 == 0, version),
 				handle("population.population_updated.v1", `{"population":%d,"version":%d}`, version*10, version),
 			} {
 				if err != nil {
@@ -58,22 +59,23 @@ func TestScenery(t *testing.T) {
 		})
 	}
 	wg.Wait()
-	expect(fmt.Sprintf(`{"fields":[{"crop":"wheat","maturesAt":120,"parcelId":%q,"startedAt":20}],"landscape":{"nextAt":400,"stage":3},"shops":[{"parcelId":%q,"stocked":true,"visits":20}],"workshops":[{"parcelId":%q,"working":true}]}`, field, shop, workshop))
+	expect(fmt.Sprintf(`{"fields":[{"crop":"wheat","maturesAt":120,"parcelId":%q,"startedAt":20}],"houses":[{"completed":true,"parcelId":%q}],"landscape":{"nextAt":400,"stage":3},"shops":[{"parcelId":%q,"stocked":true,"visits":20}],"workshops":[{"parcelId":%q,"working":true}]}`, field, house, shop, workshop))
 
 	// 収穫すると、作物のない畑に戻る
 	if err := handle("farm.field_updated.v1", `{"parcelId":%q,"crop":null,"startedAt":null,"maturesAt":null,"version":%d}`, field, latest+1); err != nil {
 		t.Fatal(err)
 	}
-	expect(fmt.Sprintf(`{"fields":[{"crop":null,"maturesAt":null,"parcelId":%q,"startedAt":null}],"landscape":{"nextAt":400,"stage":3},"shops":[{"parcelId":%q,"stocked":true,"visits":20}],"workshops":[{"parcelId":%q,"working":true}]}`, field, shop, workshop))
+	expect(fmt.Sprintf(`{"fields":[{"crop":null,"maturesAt":null,"parcelId":%q,"startedAt":null}],"houses":[{"completed":true,"parcelId":%q}],"landscape":{"nextAt":400,"stage":3},"shops":[{"parcelId":%q,"stocked":true,"visits":20}],"workshops":[{"parcelId":%q,"working":true}]}`, field, house, shop, workshop))
 
 	// 撤去した設備は消え、遅れて届いた古い通知では戻らない。作り直すと、また現れる
-	const none = `{"fields":[],"landscape":{"nextAt":400,"stage":3},"shops":[],"workshops":[]}`
+	const none = `{"fields":[],"houses":[],"landscape":{"nextAt":400,"stage":3},"shops":[],"workshops":[]}`
 	facilities := func(suffix string, version int) {
 		t.Helper()
 		for _, err := range []error{
 			handle("farm.field_updated.v1", `{"parcelId":%q,"crop":null,"startedAt":null,"maturesAt":null,"version":%d%s}`, field, version, suffix),
 			handle("production.workshop_updated.v1", `{"parcelId":%q,"working":false,"version":%d%s}`, workshop, version, suffix),
 			handle("shop.shop_updated.v1", `{"parcelId":%q,"stocked":false,"visits":0,"version":%d%s}`, shop, version, suffix),
+			handle("building.house_updated.v1", `{"parcelId":%q,"completed":false,"version":%d%s}`, house, version, suffix),
 		} {
 			if err != nil {
 				t.Fatal(err)
@@ -85,7 +87,7 @@ func TestScenery(t *testing.T) {
 	facilities("", latest+2)
 	expect(none)
 	facilities("", latest+4)
-	expect(fmt.Sprintf(`{"fields":[{"crop":null,"maturesAt":null,"parcelId":%q,"startedAt":null}],"landscape":{"nextAt":400,"stage":3},"shops":[{"parcelId":%q,"stocked":false,"visits":0}],"workshops":[{"parcelId":%q,"working":false}]}`, field, shop, workshop))
+	expect(fmt.Sprintf(`{"fields":[{"crop":null,"maturesAt":null,"parcelId":%q,"startedAt":null}],"houses":[{"completed":false,"parcelId":%q}],"landscape":{"nextAt":400,"stage":3},"shops":[{"parcelId":%q,"stocked":false,"visits":0}],"workshops":[{"parcelId":%q,"working":false}]}`, field, house, shop, workshop))
 
 	// 人口が最後の段階に達すると次はなくなり、減れば前の段階に戻る
 	for i, stage := range []struct {

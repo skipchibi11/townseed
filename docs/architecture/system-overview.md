@@ -2,7 +2,7 @@
 
 ## 全体構成
 
-Phase 5の街の拡張までの構成。図のサービスはすべて実装済みである。
+Phase 5の住宅までの構成。図のサービスはすべて実装済みである。
 
 ```mermaid
 flowchart TB
@@ -31,11 +31,15 @@ flowchart TB
         Town
         Population
     end
+    subgraph P5["Phase 5"]
+        Building
+    end
 
     Route --> P1
     Route --> P2
     Route --> P3
     Route --> P4
+    Route --> P5
 
     Player --- PlayerDB[(player)]
     Land --- LandDB[(land)]
@@ -46,12 +50,14 @@ flowchart TB
     Shop --- ShopDB[(shop)]
     Town --- TownDB[(town)]
     Population --- PopulationDB[(population)]
+    Building --- BuildingDB[(building)]
     Wallet --- WalletDB[(wallet)]
 
     P1 <-->|イベント| PubSub{{"Pub/Sub"}}
     P2 <-->|イベント| PubSub
     P3 <-->|イベント| PubSub
     P4 <-->|イベント| PubSub
+    P5 <-->|イベント| PubSub
 ```
 
 BFFは設けず、画面が複数サービスの結果をまとめる。呼び出しが増えて問題になった時点で再検討する。
@@ -161,24 +167,24 @@ LandとWallet間の矢印はすべてPub/Sub経由である。所有者の設定
 
 ### 土地の売却（Phase 5）
 
-プレイヤー間の売買では、代金を確保する前に、区画を使うサービスに区画を止めてもらう（[ADR 0017](../adr/0017-land-resale.md)）。農地ではFarm、商工業地ではProductionとShopが答える。
+プレイヤー間の売買では、代金を確保する前に、区画を使うサービスに区画を止めてもらう（[ADR 0017](../adr/0017-land-resale.md)）。農地ではFarm、商工業地ではProductionとShop、住宅地ではBuildingが答える。
 
 ```mermaid
 sequenceDiagram
     actor P as 買い手
     participant L as Land
-    participant U as Farm、またはProductionとShop
+    participant U as Farm、ProductionとShop、またはBuilding
     participant W as Wallet
 
     P->>L: 売り出し中の区画を購入（見た価格を付ける）
     L-->>P: 202 Accepted
     L->>U: 区画を止めるよう依頼
-    alt 栽培中、製造中、棚に商品がある
+    alt 栽培中、製造中、建築中、棚に商品がある
         U-->>L: 使用中
         L->>L: 手続きを取り消す
         L->>U: 止めた区画を戻すよう通知（補償）
     else 使用中でない
-        U->>U: 種まき、製造、陳列、設置を断る
+        U->>U: 種まき、製造、陳列、設置、建築を断る
         U-->>L: 止めた
         L->>W: 代金の確保を依頼
         alt 残高不足
@@ -196,7 +202,7 @@ sequenceDiagram
     end
 ```
 
-運営の買い取りでは代金の確保を省き、所有者をなくしてから、運営からの支払いをWalletに依頼する。各サービスは、所有者のいなくなった区画の設備を撤去する。
+運営の買い取りでは代金の確保を省き、所有者をなくしてから、運営からの支払いをWalletに依頼する。各サービスは、所有者のいなくなった区画の設備と住宅を撤去する。
 
 ### 市場での購入（Phase 2）
 
@@ -267,13 +273,14 @@ sequenceDiagram
 
 ProductionとInventory間の矢印はすべてPub/Sub経由である。
 
-### 住民の買い物（Phase 4）
+### 住民の家賃と買い物（Phase 4〜5）
 
-店舗の設置も、土地の購入と同じ流れで進む。棚の商品は並べたときに引き当て、売れた分だけを出庫する（[ADR 0012](../adr/0012-shop-sales.md)）。買い手と代金の流れは [ADR 0016](../adr/0016-residents-purchases.md) に記録した。
+店舗の設置も、土地の購入と同じ流れで進む。棚の商品は並べたときに引き当て、売れた分だけを出庫する（[ADR 0012](../adr/0012-shop-sales.md)）。買い手と代金の流れは [ADR 0016](../adr/0016-residents-purchases.md)、家賃は [ADR 0021](../adr/0021-housing.md) に記録した。
 
 ```mermaid
 sequenceDiagram
     participant R as Population
+    participant H as Building
     participant S as Shop
     participant I as Inventory
     participant W as Wallet
@@ -283,6 +290,11 @@ sequenceDiagram
     T->>T: 道の景観の段階を決める
     R->>W: 1日分の、住民への発行を依頼
     W-->>R: 発行済み
+    R->>H: 1日分の家賃を依頼（日付と人口）
+    H->>H: 人が住む家を決める
+    H->>W: 家ごとに、住民から所有者への家賃を依頼
+    W-->>H: 確保済み、または残高不足
+    H-->>R: 払えた合計
     loop ゲーム内の1時間ごと
         R->>S: 買い物を依頼（品目と数）
         S->>S: 安い棚から順に選ぶ
@@ -306,7 +318,7 @@ sequenceDiagram
 
 ## 時間
 
-作物の状態は定期更新せず、開始時刻と現在のゲーム内時間から計算する。このため、ログアウト中やサーバー停止中も成長が進む（[ADR 0003](../adr/0003-game-time.md)）。製造の完了や自動販売のように、誰も見ていなくても他サービスへ影響する処理は、担当サービスが期限を過ぎたものをDBから定期的に探して行う（[ADR 0009](../adr/0009-production-and-shop.md)）。製造の完了はProductionが、住民の買い物の依頼と、人口の1日ごとの更新はPopulationが行う。
+作物の状態は定期更新せず、開始時刻と現在のゲーム内時間から計算する。このため、ログアウト中やサーバー停止中も成長が進む（[ADR 0003](../adr/0003-game-time.md)）。製造の完了や自動販売のように、誰も見ていなくても他サービスへ影響する処理は、担当サービスが期限を過ぎたものをDBから定期的に探して行う（[ADR 0009](../adr/0009-production-and-shop.md)）。製造の完了はProductionが、住宅の完成はBuildingが、住民の家賃と買い物の依頼と、人口の1日ごとの更新はPopulationが行う。
 
 ## 技術選定
 

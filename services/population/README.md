@@ -1,8 +1,8 @@
 # Populationサービス
 
-街の人口、満足度、需要を担当します（[ADR 0013](../../docs/adr/0013-population-and-town.md)）。住民ひとりひとりの記録は持ちません。人口の上限は、所有者のいる区画の数で決まります。運営が買い取った区画は数えません。
+街の人口、満足度、需要を担当します（[ADR 0013](../../docs/adr/0013-population-and-town.md)）。住民ひとりひとりの記録は持ちません。人口の上限は、所有者のいる区画と、完成した住宅の数で決まります。空き家も数え、運営が買い取った区画と撤去した住宅は数えません。
 
-新しい日が始まると、その日の人口をTownに知らせ、住民への通貨の発行をWalletに依頼します（[ADR 0015](../../docs/adr/0015-residents-account.md)）。発行が終わると、過ぎた時間の分の買い物をまとめてShopに依頼します。1日分の結果がそろうと、買えた割合から次の日の人口を決めます。1秒ごとに進められるかを確かめ、停止中に過ぎた日も1日ずつ処理します（[ADR 0016](../../docs/adr/0016-residents-purchases.md)）。30秒たっても結果が届かない依頼は、同じIDで再送します。
+新しい日が始まると、その日の人口をTownに知らせ、住民への通貨の発行をWalletに依頼します（[ADR 0015](../../docs/adr/0015-residents-account.md)）。発行が終わると、その日の家賃をBuildingに依頼します（[ADR 0021](../../docs/adr/0021-housing.md)）。家賃の結果が届くと、過ぎた時間の分の買い物をまとめてShopに依頼します。1日分の結果がそろうと、買えた割合から次の日の人口を決めます。結果が届いたときと1秒ごとに、進められるかを確かめ、停止中に過ぎた日も1日ずつ処理します（[ADR 0016](../../docs/adr/0016-residents-purchases.md)）。30秒たっても結果が届かない依頼は、同じIDで再送します。
 
 - API: [contracts/openapi/population.yaml](../../contracts/openapi/population.yaml)
 - イベント: [contracts/events](../../contracts/events/README.md)

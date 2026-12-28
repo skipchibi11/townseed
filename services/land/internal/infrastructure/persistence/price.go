@@ -31,7 +31,8 @@ func (t transaction) ListPlaces(ctx context.Context) (places []domain.Place, sta
 		return nil, 0, err
 	}
 	rows, err := t.tx.Query(ctx, `SELECT id::text, x, y, terrain,
-		(SELECT count(*) FROM facilities WHERE parcel_id = p.id AND NOT removed),
+		(SELECT count(*) FROM facilities WHERE parcel_id = p.id AND kind <> 'house' AND NOT removed),
+		(SELECT count(*) FROM facilities WHERE parcel_id = p.id AND kind = 'house' AND NOT removed),
 		EXISTS (SELECT 1 FROM reference_prices WHERE parcel_id = p.id)
 		FROM parcels p ORDER BY y, x`)
 	if err != nil {

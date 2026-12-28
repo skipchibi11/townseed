@@ -1,0 +1,76 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "building.rent_requested.v1",
+  "description": "1日分の家賃の依頼。Buildingが受け、入居する家を決めて住民から所有者へ支払い、rent_completedで答える",
+  "type": "object",
+  "required": [
+    "eventId",
+    "eventType",
+    "occurredAt",
+    "aggregateId",
+    "correlationId",
+    "data"
+  ],
+  "properties": {
+    "eventId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "eventType": {
+      "const": "building.rent_requested.v1"
+    },
+    "occurredAt": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "aggregateId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "correlationId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "data": {
+      "type": "object",
+      "required": [
+        "rentId",
+        "date",
+        "population"
+      ],
+      "properties": {
+        "rentId": {
+          "type": "string",
+          "format": "uuid",
+          "description": "家賃ID。依頼元が決める。同じ日の分には同じIDを使う"
+        },
+        "date": {
+          "type": "integer",
+          "format": "int64",
+          "minimum": 0,
+          "description": "ゲーム内の起点を0とした日付"
+        },
+        "population": {
+          "type": "integer",
+          "format": "int64",
+          "minimum": 0,
+          "description": "その日の人口"
+        }
+      }
+    }
+  },
+  "examples": [
+    {
+      "eventId": "0199f6c2-0000-7000-8000-00000000000a",
+      "eventType": "building.rent_requested.v1",
+      "occurredAt": "2026-12-28T13:00:00Z",
+      "aggregateId": "0199f6c2-0000-7000-8000-000000000005",
+      "correlationId": "0199f6c2-0000-7000-8000-00000000000b",
+      "data": {
+        "rentId": "0199f6c2-0000-7000-8000-000000000005",
+        "date": 31,
+        "population": 50
+      }
+    }
+  ]
+}

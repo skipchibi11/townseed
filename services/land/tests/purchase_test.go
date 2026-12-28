@@ -214,7 +214,7 @@ func TestLandUse(t *testing.T) {
 		}
 		return "missing"
 	}
-	for y, use := range []string{"farmland", "business"} {
+	for y, use := range []string{"farmland", "business", "residential"} {
 		parcel, key := l.parcelAt(9, y), uuid.New().String()
 		code, body := l.buyWith("alice", parcel, key, fmt.Sprintf(`{"use":%q}`, use))
 		if code != 202 || body["use"] != use || useOf(parcel) != nil {
@@ -229,7 +229,7 @@ func TestLandUse(t *testing.T) {
 		}
 	}
 
-	parcel, key := l.parcelAt(9, 2), uuid.New().String()
+	parcel, key := l.parcelAt(9, 3), uuid.New().String()
 	for _, tt := range []struct {
 		body   string
 		status int
@@ -237,7 +237,7 @@ func TestLandUse(t *testing.T) {
 	}{
 		{"", 400, "invalid_request"},
 		{`{}`, 422, "unknown_land_use"},
-		{`{"use":"residential"}`, 422, "unknown_land_use"},
+		{`{"use":"industrial"}`, 422, "unknown_land_use"},
 		{`{"use":"farmland"}`, 202, ""},
 		{`{"use":"business"}`, 422, "idempotency_key_reused"}, // 受け付けた後に用途は変えられない
 	} {

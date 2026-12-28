@@ -24,15 +24,25 @@ func compose(args ...string) (string, error) {
 	return strings.TrimSpace(string(output)), nil
 }
 
-// TestMain は、すべてのテストが動かした後の口座と台帳、製造と販売の記録、街の様子、人口の記録、土地の売買、参考地価を照合する。
+// TestMain は、すべてのテストが動かした後の口座と台帳、製造と販売の記録、街の様子、人口の記録、土地の売買、参考地価、住宅と家賃を照合する。
 func TestMain(m *testing.M) {
 	code := m.Run()
-	for name, check := range map[string]func() error{"ledger": checkLedger, "facilities": checkFacilities, "scenery": checkScenery, "population": checkPopulation, "land": checkLand, "prices": checkPrices} {
-		if err := check(); err != nil {
+	// 読むだけで互いに影響しないため、同時に照合する
+	var wg sync.WaitGroup
+	var mu sync.Mutex
+	for name, check := range map[string]func() error{"ledger": checkLedger, "facilities": checkFacilities, "scenery": checkScenery, "population": checkPopulation, "land": checkLand, "prices": checkPrices, "housing": checkHousing} {
+		wg.Go(func() {
+			err := check()
+			if err == nil {
+				return
+			}
+			mu.Lock()
+			defer mu.Unlock()
 			fmt.Printf("FAIL: %s: %v\n", name, err)
 			code = 1
-		}
+		})
 	}
+	wg.Wait()
 	os.Exit(code)
 }
 
@@ -91,7 +101,7 @@ func checkFacilities() error {
 			{"wallet", `SELECT h.id, h.payee_player_id, e.amount,
 				(SELECT coalesce(sum(amount), 0) FROM ledger_entries WHERE hold_id = h.id AND reason = 'sales_tax')
 				FROM holds h JOIN ledger_entries e ON e.hold_id = h.id AND e.reason = h.purpose
-				WHERE h.payer_kind = 'residents' AND h.status = 'settled' ORDER BY h.id`}},
+				WHERE h.payer_kind = 'residents' AND h.purpose <> 'house_rent' AND h.status = 'settled' ORDER BY h.id`}},
 		"買い物と販売": {
 			{"shop", "SELECT id, bought FROM purchases WHERE bought IS NOT NULL ORDER BY id"},
 			{"shop", `SELECT p.id, coalesce(sum(s.quantity) FILTER (WHERE s.status = 'completed'), 0) FROM purchases p

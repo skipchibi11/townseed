@@ -28,6 +28,7 @@ func TestEventContracts(t *testing.T) {
 		"farm/transfer_checked":         func() any { return &transferCheckedData{} },
 		"production/transfer_checked":   func() any { return &transferCheckedData{} },
 		"shop/transfer_checked":         func() any { return &transferCheckedData{} },
+		"building/transfer_checked":     func() any { return &transferCheckedData{} },
 	} {
 		t.Run(name, func(t *testing.T) {
 			file, err := os.ReadFile("../../../../contracts/events/" + name + ".v1.schema.json")

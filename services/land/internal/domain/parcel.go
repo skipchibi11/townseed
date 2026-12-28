@@ -24,8 +24,9 @@ const (
 )
 
 const (
-	Farmland LandUse = "farmland" // 農地
-	Business LandUse = "business" // 商工業地
+	Farmland    LandUse = "farmland"    // 農地
+	Business    LandUse = "business"    // 商工業地
+	Residential LandUse = "residential" // 住宅地
 )
 
 type Parcel struct {

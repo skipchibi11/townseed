@@ -301,3 +301,27 @@ func TestResendStalledSales(t *testing.T) {
 	l.now = l.now.Add(time.Hour)
 	resend(0)
 }
+
+// 住宅地は、建築サービスだけの答えを待って売れる。買い取った後は、別の用途で買える。
+func TestResidentialSales(t *testing.T) {
+	l := newLand(t)
+	parcel := l.own("alice", 9, 0, "residential")
+	if code, body := l.offer("alice", parcel, 700); code != 200 {
+		t.Fatalf("offer = %d %v", code, body)
+	}
+	purchase := l.resell("bob", parcel, 700)
+	l.deliver(checked("farm", purchase, false), checked("shop", purchase, false))
+	l.expectPurchase("bob", purchase, "preparing", nil)
+	l.deliver(checked("building", purchase, false))
+	l.expectPurchase("bob", purchase, "pending", nil)
+	l.deliver(walletEvent("hold_placed", purchase), walletEvent("hold_settled", purchase))
+	l.expectPurchase("bob", purchase, "completed", nil)
+
+	code, body := l.buyback("bob", parcel, uuid.New().String())
+	if code != 202 {
+		t.Fatalf("buyback = %d %v", code, body)
+	}
+	id := body["id"].(string)
+	l.deliver(checked("building", id, true)) // 建築中
+	l.expectPurchase("bob", id, "cancelled", "in_use")
+}

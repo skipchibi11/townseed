@@ -33,6 +33,13 @@ func (s *Store) SaveShop(ctx context.Context, shop application.Shop) error {
 	return err
 }
 
+func (s *Store) SaveHouse(ctx context.Context, h application.House) error {
+	_, err := s.pool.Exec(ctx, `INSERT INTO houses (parcel_id, completed, removed, version) VALUES ($1, $2, $3, $4)
+		ON CONFLICT (parcel_id) DO UPDATE SET completed = excluded.completed, removed = excluded.removed, version = excluded.version
+		WHERE houses.version < excluded.version`, h.Parcel, h.Completed, h.Removed, h.Version)
+	return err
+}
+
 func (s *Store) SavePopulation(ctx context.Context, p application.Population, event application.Event) error {
 	return s.inTx(ctx, func(t transaction) error {
 		tag, err := t.tx.Exec(ctx, `INSERT INTO population (population, version) VALUES ($1, $2)
@@ -55,7 +62,10 @@ func (s *Store) Scenery(ctx context.Context) (scenery application.Scenery, err e
 	if scenery.Workshops, err = list[application.Workshop](ctx, s, "SELECT parcel_id::text, working, removed, version FROM workshops WHERE NOT removed ORDER BY parcel_id"); err != nil {
 		return scenery, err
 	}
-	scenery.Shops, err = list[application.Shop](ctx, s, "SELECT parcel_id::text, stocked, visits, removed, version FROM shops WHERE NOT removed ORDER BY parcel_id")
+	if scenery.Shops, err = list[application.Shop](ctx, s, "SELECT parcel_id::text, stocked, visits, removed, version FROM shops WHERE NOT removed ORDER BY parcel_id"); err != nil {
+		return scenery, err
+	}
+	scenery.Houses, err = list[application.House](ctx, s, "SELECT parcel_id::text, completed, removed, version FROM houses WHERE NOT removed ORDER BY parcel_id")
 	return scenery, err
 }
 

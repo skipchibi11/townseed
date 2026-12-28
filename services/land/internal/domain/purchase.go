@@ -52,8 +52,11 @@ type User string
 
 // usersOf は、その用途の区画を使うサービスを返す。
 func usersOf(use LandUse) []User {
-	if use == Business {
+	switch use {
+	case Business:
 		return []User{"production", "shop"}
+	case Residential:
+		return []User{"building"}
 	}
 	return []User{"farm"}
 }
@@ -99,7 +102,7 @@ func (p *Parcel) StartPurchase(id PurchaseID, buyer PlayerID, use LandUse) (Parc
 	if err := p.CheckForSale(); err != nil {
 		return ParcelPurchase{}, err
 	}
-	if use != Farmland && use != Business {
+	if use != Farmland && use != Business && use != Residential {
 		return ParcelPurchase{}, ErrUnknownLandUse
 	}
 	p.InPurchase = true

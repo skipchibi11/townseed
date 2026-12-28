@@ -1,8 +1,8 @@
 import { expect, test } from "vitest";
 import type { CropId, Stage } from "./api";
-import { cropNames, type Facilities } from "./game";
+import { cropNames, type Facilities, type HouseLook } from "./game";
 import {
-  ART_H, type Dots, fountainFrames, hasBench, hasFountain, hasLamp, paintBench, paintBusiness, paintFountain, paintGround, paintLamp, paintRail, paintRoad, paintSaleSign, paintTile, TILE_W, tileVariant,
+  ART_H, type Dots, fountainFrames, hasBench, hasFountain, hasLamp, houseColors, paintBench, paintBusiness, paintFountain, paintGround, paintLamp, paintRail, paintResidential, paintRoad, paintSaleSign, paintTile, TILE_W, tileVariant,
 } from "./tileArt";
 import { INITIAL_ROWS, Streets } from "./streets";
 
@@ -55,6 +55,14 @@ test("商工業地は、設備の組み合わせと状態ごとに絵が異な�
     ),
   );
   expect(new Set([...arts, paint("owned")]).size).toBe(10);
+});
+
+test("住宅地は、空き地、建築中、完成した家の色ごとに絵が異なり、枠からはみ出さない", () => {
+  const draw = (house: HouseLook | undefined, color = 0, mine = false) =>
+    record(`residential ${house} ${color}`, (dots) => paintResidential(dots, house, color, mine));
+  const completed = Array.from({ length: houseColors }, (_, color) => draw("completed", color));
+  expect(new Set([draw(undefined), draw("building"), ...completed, paint("owned")]).size).toBe(houseColors + 3);
+  for (const house of [undefined, "building", "completed"] as const) expect(draw(house, 0, true)).not.toBe(draw(house));
 });
 
 const stages: Stage[] = [1, 2, 3, 4];

@@ -35,7 +35,7 @@ func TestStartPurchase(t *testing.T) {
 }
 
 func TestStartPurchaseWithUnknownUse(t *testing.T) {
-	for _, use := range []LandUse{"", "residential"} {
+	for _, use := range []LandUse{"", "industrial"} {
 		parcel := Parcel{Terrain: Plain}
 		if _, err := parcel.StartPurchase("id", "alice", use); !errors.Is(err, ErrUnknownLandUse) || parcel.InPurchase {
 			t.Errorf("%q: %+v, %v", use, parcel, err)

@@ -1,0 +1,68 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "building.rent_completed.v1",
+  "description": "1日分の家賃の支払いが、すべての家で決まった。払う家がなければ、paidは0になる",
+  "type": "object",
+  "required": [
+    "eventId",
+    "eventType",
+    "occurredAt",
+    "aggregateId",
+    "correlationId",
+    "data"
+  ],
+  "properties": {
+    "eventId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "eventType": {
+      "const": "building.rent_completed.v1"
+    },
+    "occurredAt": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "aggregateId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "correlationId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "data": {
+      "type": "object",
+      "required": [
+        "rentId",
+        "paid"
+      ],
+      "properties": {
+        "rentId": {
+          "type": "string",
+          "format": "uuid",
+          "description": "家賃ID"
+        },
+        "paid": {
+          "type": "integer",
+          "format": "int64",
+          "minimum": 0,
+          "description": "払えた家賃の合計（シード）"
+        }
+      }
+    }
+  },
+  "examples": [
+    {
+      "eventId": "0199f6c2-0000-7000-8000-00000000000a",
+      "eventType": "building.rent_completed.v1",
+      "occurredAt": "2026-12-28T13:00:00Z",
+      "aggregateId": "0199f6c2-0000-7000-8000-000000000005",
+      "correlationId": "0199f6c2-0000-7000-8000-00000000000b",
+      "data": {
+        "rentId": "0199f6c2-0000-7000-8000-000000000005",
+        "paid": 60
+      }
+    }
+  ]
+}

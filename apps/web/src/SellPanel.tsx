@@ -1,7 +1,14 @@
 import { type FormEvent, useState } from "react";
-import type { Parcel } from "./api";
+import type { LandUse, Parcel } from "./api";
 import { formatMoney, parseAmount } from "./game";
 import type { useTown } from "./useTown";
+
+/** 売れない間の条件と、区画と一緒に渡す物。 */
+const saleNotes: Record<LandUse, { until: string; facilities: string }> = {
+  farmland: { until: "栽培中は売れません", facilities: "畑" },
+  business: { until: "製造中か、棚に商品がある間は売れません", facilities: "加工場と店舗" },
+  residential: { until: "建築中は売れません", facilities: "住宅" },
+};
 
 type Props = {
   parcel: Parcel;
@@ -18,6 +25,7 @@ export function SellPanel({ parcel, actions }: Props) {
 
   const { askingPrice, buybackPrice } = resale;
   const price = parseAmount(priceText);
+  const { until, facilities } = saleNotes[use ?? "farmland"];
   const submit = async (event: FormEvent) => {
     event.preventDefault();
     if (price !== null && (await actions.offerParcel(parcel.id, price))) setPriceText("");
@@ -25,7 +33,7 @@ export function SellPanel({ parcel, actions }: Props) {
 
   return (
     <>
-      <p><small>{use === "business" ? "製造中か、棚に商品がある間は売れません。加工場と店舗も一緒に渡します" : "栽培中は売れません。畑も一緒に渡します"}</small></p>
+      <p><small>{until}。{facilities}も一緒に渡します</small></p>
       {askingPrice !== null && (
         <p>
           {formatMoney(askingPrice)}で売り出しています
@@ -41,7 +49,7 @@ export function SellPanel({ parcel, actions }: Props) {
       </form>
       {confirming ? (
         <div role="group" aria-label="運営への売却の確認">
-          <p>{formatMoney(buybackPrice)}で運営に売ります。{use === "business" ? "加工場と店舗" : "畑"}はなくなり、元に戻せません</p>
+          <p>{formatMoney(buybackPrice)}で運営に売ります。{facilities}はなくなり、元に戻せません</p>
           <button type="button" disabled={actions.busy} onClick={() => actions.sellToOperator(parcel.id)}>売却する</button>{" "}
           <button type="button" onClick={() => setConfirming(false)}>やめる</button>
         </div>

@@ -1,4 +1,4 @@
-import type { CropId, Display, GameTime, LandUse, Listing, Order, Planting, Run, Scenery, Shop, Transaction, Workshop } from "./api";
+import type { CropId, Display, GameTime, House, LandUse, Listing, Order, Planting, Run, Scenery, Shop, Transaction, Workshop } from "./api";
 
 export const DAY = 24 * 60 * 60;
 
@@ -18,7 +18,7 @@ export const goodsNames: Record<string, string> = {
   strawberry_jam: "イチゴジャム",
 };
 
-export const landUseNames: Record<LandUse, string> = { farmland: "農地", business: "商工業地" };
+export const landUseNames: Record<LandUse, string> = { farmland: "農地", business: "商工業地", residential: "住宅地" };
 
 export function itemName(item: string): string {
   const crop = item.replace(/_seed$/, "") as CropId;
@@ -119,6 +119,10 @@ export function transactionName({ reason, amount }: Transaction): string {
       return "加工場の設置";
     case "shop_installation":
       return "店舗の設置";
+    case "house_construction":
+      return "住宅の建築";
+    case "house_rent":
+      return "家賃";
     case "shop_sale":
       return "店舗の売り上げ";
     case "sales_tax":
@@ -130,7 +134,7 @@ export function transactionName({ reason, amount }: Transaction): string {
   }
 }
 
-export type TileLook = "grass" | "sale" | "water" | "owned" | "business" | "soil" | "sprout" | "growing" | "mature";
+export type TileLook = "grass" | "sale" | "water" | "owned" | "business" | "residential" | "soil" | "sprout" | "growing" | "mature";
 
 /** 畑の見た目。畑がなければ、何もない区画（owned）。 */
 export function fieldLook(field: { planting: Growth | null } | undefined, now: number): TileLook {
@@ -156,6 +160,19 @@ export function facilitiesLook(workshop: Workshop | undefined, shop: Shop | unde
     ...(workshop && installed(workshop) && { workshop: workshop.run && isRunActive(workshop.run) ? "working" : "idle" }),
     ...(shop && installed(shop) && { shop: shop.displays.some(isDisplayActive) ? "stocked" : "empty" }),
   };
+}
+
+/** 地図に描く住宅。代金の確保を待つ間は、まだ描かない。 */
+export type HouseLook = "building" | "completed";
+
+export function houseLook(house: House | undefined): HouseLook | undefined {
+  return house?.status === "building" || house?.status === "completed" ? house.status : undefined;
+}
+
+/** ほかのプレイヤーの住宅の見た目。 */
+export function neighborHouse({ houses }: Scenery, parcelId: string): HouseLook | undefined {
+  const house = houses.find((h) => h.parcelId === parcelId);
+  return house && (house.completed ? "completed" : "building");
 }
 
 /** ほかのプレイヤーの設備の見た目。 */

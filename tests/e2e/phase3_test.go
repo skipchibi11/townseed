@@ -15,15 +15,21 @@ import (
 // 同時に進むほかのテストは先頭と末尾の区画を買うため、テストごとに違う位置を選ぶ。
 func buyBusinessParcel(t *testing.T, token string, divisor int) string {
 	t.Helper()
+	parcel := parcelForSale(t, token, divisor)
+	expect(t, 202, token, "POST", land+"/v1/parcels/"+parcel+"/purchases", object{"use": "business"}, "Idempotency-Key", uuid.New().String())
+	return parcel
+}
+
+// parcelForSale は、販売中の区画を等分した位置から1つを返す。
+func parcelForSale(t *testing.T, token string, divisor int) string {
+	t.Helper()
 	var forSale []string
 	for _, p := range expect(t, 200, token, "GET", land+"/v1/parcels", nil)["parcels"].([]any) {
 		if p := p.(object); p["price"] != nil {
 			forSale = append(forSale, p["id"].(string))
 		}
 	}
-	parcel := forSale[len(forSale)/divisor]
-	expect(t, 202, token, "POST", land+"/v1/parcels/"+parcel+"/purchases", object{"use": "business"}, "Idempotency-Key", uuid.New().String())
-	return parcel
+	return forSale[len(forSale)/divisor]
 }
 
 // installShop は店舗を設置し、使えるようになるまで待つ。

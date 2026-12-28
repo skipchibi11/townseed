@@ -9,6 +9,7 @@ import {
   type Field,
   type GameTime,
   type Holdings,
+  type Housing,
   type LandUse,
   type Parcel,
   type ParcelPurchase,
@@ -32,6 +33,8 @@ export type Town = {
   production: Production | undefined;
   /** 店舗と、並べられる加工品。取得できなければundefined。 */
   retail: Retail | undefined;
+  /** 住宅と、その規則。取得できなければundefined。 */
+  housing: Housing | undefined;
   /** 全員に見える街の様子。取得できなければundefined。 */
   scenery: Scenery | undefined;
   /** 人口と需要。取得できなければundefined。 */
@@ -51,7 +54,7 @@ const orUndefined = (error: unknown) => {
 /** 終わった区画の売買の結果を表す。 */
 function purchaseResult({ status, cancelReason, selling }: ParcelPurchase & { selling: boolean }): string {
   if (status !== "cancelled") return selling ? "区画を運営に売りました" : "区画を購入しました";
-  if (selling) return "区画を使っているため、売れませんでした。栽培や製造を終え、棚の商品を取り下げてください";
+  if (selling) return "区画を使っているため、売れませんでした。栽培、製造、住宅の建築を終え、棚の商品を取り下げてください";
   return cancelReason === "in_use" ? "区画が使用中のため、購入を取り消しました" : "代金を確保できず、区画の購入を取り消しました";
 }
 
@@ -67,7 +70,7 @@ export function useTown(api: Api, onUnauthorized: () => void) {
   const keys = useRef(new Map<string, string>());
 
   const load = useCallback(async () => {
-    const [land, stocks, crops, farm, account, production, retail, scenery, population, results] = await Promise.all([
+    const [land, stocks, crops, farm, account, production, retail, housing, scenery, population, results] = await Promise.all([
       api.land(),
       api.stocks(),
       api.crops(),
@@ -75,11 +78,12 @@ export function useTown(api: Api, onUnauthorized: () => void) {
       api.account().catch(orUndefined),
       api.production().catch(orUndefined),
       api.retail().catch(orUndefined),
+      api.housing().catch(orUndefined),
       api.scenery().catch(orUndefined),
       api.population().catch(orUndefined),
       Promise.all([...purchases.current.values()].map((p) => api.purchase(p.id).then((next) => ({ ...next, selling: p.selling }), () => p))),
     ]);
-    return { ...land, stocks, crops, ...farm, account, production, retail, scenery, population, results };
+    return { ...land, stocks, crops, ...farm, account, production, retail, housing, scenery, population, results };
   }, [api]);
 
   const apply = useCallback(({ results, ...data }: Awaited<ReturnType<typeof load>>) => {
@@ -162,6 +166,8 @@ export function useTown(api: Api, onUnauthorized: () => void) {
       run(() => withKey(`run/${workshopId}/${recipe}/${batches}`, (key) => api.startRun(workshopId, recipe, batches, key)), "製造を受け付けました"),
     installShop: (parcelId: string) =>
       run(() => withKey(`shop/${parcelId}`, (key) => api.installShop(parcelId, key)), "店舗の設置を受け付けました"),
+    buildHouse: (parcelId: string) =>
+      run(() => withKey(`house/${parcelId}`, (key) => api.buildHouse(parcelId, key)), "住宅の建築を受け付けました"),
     placeDisplay: (shopId: string, display: Pick<Display, "shelf" | "item" | "unitPrice" | "quantity">) =>
       run(() => withKey(`display/${shopId}/${JSON.stringify(display)}`, (key) => api.placeDisplay(shopId, display, key)), "棚に並べています"),
     withdrawDisplay: (displayId: string) => run(() => api.withdrawDisplay(displayId), "取り下げを受け付けました"),

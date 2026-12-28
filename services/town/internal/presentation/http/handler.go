@@ -31,6 +31,11 @@ type shopBody struct {
 	Visits   int64  `json:"visits"`
 }
 
+type houseBody struct {
+	ParcelID  string `json:"parcelId"`
+	Completed bool   `json:"completed"`
+}
+
 // NewHandler はTownサービスのルーティングを組み立てる。
 func NewHandler(service *application.Service, database Pinger, authenticate Authenticate, logger *slog.Logger) http.Handler {
 	mux := http.NewServeMux()
@@ -52,6 +57,7 @@ func NewHandler(service *application.Service, database Pinger, authenticate Auth
 			}),
 			"workshops": convert(scenery.Workshops, func(w application.Workshop) workshopBody { return workshopBody{w.Parcel, w.Working} }),
 			"shops":     convert(scenery.Shops, func(s application.Shop) shopBody { return shopBody{s.Parcel, s.Stocked, s.Visits} }),
+			"houses":    convert(scenery.Houses, func(h application.House) houseBody { return houseBody{h.Parcel, h.Completed} }),
 		})
 	}))
 	return mux

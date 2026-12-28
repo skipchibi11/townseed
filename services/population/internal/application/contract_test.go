@@ -13,6 +13,9 @@ func TestEventContracts(t *testing.T) {
 	for name, newData := range map[string]func() any{
 		"population/population_updated": func() any { return &populationUpdatedData{} },
 		"land/parcel_owner_changed":     func() any { return &parcelOwnerChangedData{} },
+		"building/house_updated":        func() any { return &houseUpdatedData{} },
+		"building/rent_requested":       func() any { return &rentRequestedData{} },
+		"building/rent_completed":       func() any { return &rentCompletedData{} },
 		"shop/purchase_requested":       func() any { return &purchaseRequestedData{} },
 		"shop/purchase_completed":       func() any { return &purchaseCompletedData{} },
 		"wallet/allowance_requested":    func() any { return &allowanceRequestedData{} },

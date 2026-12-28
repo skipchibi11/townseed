@@ -21,6 +21,8 @@ x-service: &service
 services:
   postgres:
     image: postgres:18-alpine
+    # サービスごとに、最大でCPUの数だけ接続する。11のサービスでは、標準の上限の100を超えることがある
+    command: ["postgres", "-c", "max_connections=300"]
     environment:
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?run make init}
       PLAYER_DB_PASSWORD: ${PLAYER_DB_PASSWORD:?run make init}
@@ -33,6 +35,7 @@ services:
       SHOP_DB_PASSWORD: ${SHOP_DB_PASSWORD:?run make init}
       TOWN_DB_PASSWORD: ${TOWN_DB_PASSWORD:?run make init}
       POPULATION_DB_PASSWORD: ${POPULATION_DB_PASSWORD:?run make init}
+      BUILDING_DB_PASSWORD: ${BUILDING_DB_PASSWORD:?run make init}
     ports:
       - "127.0.0.1:${POSTGRES_PORT:-5432}:5432"
     volumes:
@@ -165,6 +168,18 @@ services:
       GAME_TIME_RATE: ${GAME_TIME_RATE:?run make init}
     ports:
       - "127.0.0.1:${POPULATION_PORT:-8092}:8080"
+
+  building:
+    <<: *service
+    build: ./services/building
+    environment:
+      <<: *service-environment
+      DATABASE_URL: postgres://building:${BUILDING_DB_PASSWORD:?run make init}@postgres:5432/building?sslmode=disable
+      GAME_EPOCH: ${GAME_EPOCH:?run make init}
+      GAME_TIME_RATE: ${GAME_TIME_RATE:?run make init}
+      MAX_WORK_SECONDS: ${MAX_WORK_SECONDS:-}
+    ports:
+      - "127.0.0.1:${BUILDING_PORT:-8093}:8080"
 
 volumes:
   postgres-data:

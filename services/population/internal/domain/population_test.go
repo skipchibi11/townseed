@@ -39,8 +39,10 @@ func TestSatisfaction(t *testing.T) {
 }
 
 func TestLimit(t *testing.T) {
-	if Limit(0) != 20 || Limit(3) != 35 {
-		t.Errorf("got %d, %d", Limit(0), Limit(3))
+	for homes, want := range map[Homes]int64{{}: 20, {Parcels: 3}: 35, {Houses: 2}: 50, {Parcels: 3, Houses: 2}: 65} {
+		if got := homes.Limit(); got != want {
+			t.Errorf("%+v: %d, want %d", homes, got, want)
+		}
 	}
 }
 

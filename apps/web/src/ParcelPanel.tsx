@@ -1,6 +1,7 @@
 import { useState } from "react";
 import type { Crop, LandUse, Parcel, Scenery, Stock } from "./api";
-import { cropNames, fieldLook, formatDuration, formatMoney, formatRemaining, growth, itemName, landUseNames, neighborFacilities } from "./game";
+import { cropNames, fieldLook, formatDuration, formatMoney, formatRemaining, growth, itemName, landUseNames, neighborFacilities, neighborHouse } from "./game";
+import { HousePanel, houseSummary } from "./HousePanel";
 import { ShopPanel, shopSummary } from "./ShopPanel";
 import { SellPanel } from "./SellPanel";
 import type { Town, useTown } from "./useTown";
@@ -15,7 +16,7 @@ type Props = {
     ReturnType<typeof useTown>,
     | "busy" | "createField" | "plant" | "harvest" | "purchaseParcel"
     | "offerParcel" | "withdrawParcel" | "sellToOperator"
-    | "installWorkshop" | "startRun" | "installShop" | "placeDisplay" | "withdrawDisplay"
+    | "installWorkshop" | "startRun" | "installShop" | "placeDisplay" | "withdrawDisplay" | "buildHouse"
   >;
 };
 
@@ -46,7 +47,8 @@ export function ParcelPanel({ town, now, parcel, onSelect, actions }: Props) {
             </section>
           </div>
         )}
-        {parcel?.ownership === "mine" && parcel.use !== "business" && <Farming town={town} now={now} parcel={parcel} actions={actions} />}
+        {parcel?.ownership === "mine" && parcel.use === "residential" && <HousePanel town={town} now={now} parcel={parcel} actions={actions} />}
+        {parcel?.ownership === "mine" && parcel.use === "farmland" && <Farming town={town} now={now} parcel={parcel} actions={actions} />}
       </section>
       {parcel && parcel.terrain !== "water" && <LandPrices parcel={parcel} />}
       {parcel?.ownership === "mine" && (
@@ -96,13 +98,14 @@ function LandPrices({ parcel: { referencePrice, lastSalePrice } }: { parcel: Par
         <li><span>参考地価</span><span>{referencePrice === null ? "計算中" : formatMoney(referencePrice)}</span></li>
         <li><span>直近の売買価格</span><span>{lastSalePrice === null ? "なし" : formatMoney(lastSalePrice)}</span></li>
       </ul>
-      <p><small>参考地価は場所の良さの目安です。周りの加工場と店舗、川、街の景観で決まり、1日に1回変わります</small></p>
+      <p><small>参考地価は場所の良さの目安です。周りの加工場、店舗、住宅、川、街の景観で決まり、1日に1回変わります</small></p>
     </section>
   );
 }
 
 function summary(town: Town, parcel: Parcel, now: number): string {
   if (parcel.use === "business") return [workshopSummary(town, parcel, now), shopSummary(town, parcel)].filter(Boolean).join("、") || "商工業地";
+  if (parcel.use === "residential") return houseSummary(town, parcel, now);
   const planting = town.fields.find((f) => f.parcelId === parcel.id)?.planting;
   if (planting?.status === "growing") return `${cropNames[planting.crop]} ${formatRemaining(planting, now, town.gameTime.rate)}`;
   if (planting) return `${cropNames[planting.crop]} 準備中`;
@@ -128,13 +131,19 @@ function neighborNotes(scenery: Scenery, parcel: Parcel, now: number): string[] 
     ].filter((note) => note !== undefined);
     return notes.length > 0 ? notes : ["まだ何もありません"];
   }
+  if (parcel.use === "residential") {
+    const house = neighborHouse(scenery, parcel.id);
+    if (!house) return ["まだ何もありません"];
+    return [house === "completed" ? "住宅が建っています" : "住宅を建てています"];
+  }
   const field = scenery.fields.find((f) => f.parcelId === parcel.id);
   if (!field) return ["まだ畑はありません"];
   if (!field.crop) return ["畑には何も植わっていません"];
   return [`${cropNames[field.crop]}が${growth(field, now) < 1 ? "育っています" : "実っています"}`];
 }
 
-const useNotes: Record<LandUse, string> = { farmland: "畑を作れます", business: "加工場と店舗を設置できます" };
+const useNotes: Record<LandUse, string> = { farmland: "畑を作れます", business: "加工場と店舗を設置できます", residential: "住宅を建てて家賃を受け取れます" };
+const facilityNames: Record<LandUse, string> = { farmland: "畑", business: "加工場と店舗", residential: "住宅" };
 
 type DetailProps = { town: Town; parcel: Parcel; actions: Props["actions"] };
 
@@ -179,7 +188,7 @@ function Offered({ town, parcel, actions }: DetailProps) {
   const obstacle = purchaseObstacle(town, price);
   return (
     <>
-      <p>所有者が売り出しています。今ある{parcel.use === "business" ? "加工場と店舗" : "畑"}も一緒に受け取れます。使用中の間は買えません</p>
+      <p>所有者が売り出しています。今ある{facilityNames[parcel.use ?? "farmland"]}も一緒に受け取れます。使用中の間は買えません</p>
       <button type="button" disabled={actions.busy || obstacle !== null} onClick={() => actions.purchaseParcel(parcel.id, { price })}>
         {formatMoney(price)}で購入する
       </button>

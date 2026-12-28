@@ -204,8 +204,8 @@ components:
             message: { type: string, description: 画面に表示できる説明 }
     LandUse:
       type: string
-      enum: [farmland, business]
-      description: 農地か商工業地。運営から購入するときに付き、所有者がいる間は変えられない
+      enum: [farmland, business, residential]
+      description: 農地、商工業地、住宅地のいずれか。運営から購入するときに付き、所有者がいる間は変えられない
     Parcel:
       type: object
       required: [id, x, y, terrain, ownership, use, price, referencePrice, lastSalePrice, resale]

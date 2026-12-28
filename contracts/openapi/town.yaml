@@ -12,7 +12,7 @@ paths:
   /v1/scenery:
     get:
       operationId: getScenery
-      summary: 道の景観と、街にあるすべての畑、加工場、店舗の様子
+      summary: 道の景観と、街にあるすべての畑、加工場、店舗、住宅の様子
       responses:
         "200":
           description: 街の様子。担当サービスの変更から少し遅れる
@@ -20,12 +20,13 @@ paths:
             application/json:
               schema:
                 type: object
-                required: [landscape, fields, workshops, shops]
+                required: [landscape, fields, workshops, shops, houses]
                 properties:
                   landscape: { $ref: "#/components/schemas/Landscape" }
                   fields: { type: array, items: { $ref: "#/components/schemas/Field" } }
                   workshops: { type: array, items: { $ref: "#/components/schemas/Workshop" } }
                   shops: { type: array, items: { $ref: "#/components/schemas/Shop" } }
+                  houses: { type: array, items: { $ref: "#/components/schemas/House" } }
         # unauthenticated
         "401": { $ref: "#/components/responses/Error" }
   /livez:
@@ -107,3 +108,9 @@ components:
         parcelId: { type: string, format: uuid }
         stocked: { type: boolean, description: 棚に商品があるか }
         visits: { type: integer, format: int64, description: 住民が買い物に来た回数の合計。売れた数ではない }
+    House:
+      type: object
+      required: [parcelId, completed]
+      properties:
+        parcelId: { type: string, format: uuid }
+        completed: { type: boolean, description: 完成しているか。建築中ならfalse }

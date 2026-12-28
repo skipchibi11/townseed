@@ -17,6 +17,7 @@ type recorder struct {
 func (r *recorder) SaveField(_ context.Context, f Field) error       { r.got = f; return nil }
 func (r *recorder) SaveWorkshop(_ context.Context, w Workshop) error { r.got = w; return nil }
 func (r *recorder) SaveShop(_ context.Context, s Shop) error         { r.got = s; return nil }
+func (r *recorder) SaveHouse(_ context.Context, h House) error       { r.got = h; return nil }
 func (r *recorder) SavePopulation(_ context.Context, p Population, e Event) error {
 	r.got, r.event = p, e
 	return nil
@@ -29,6 +30,7 @@ func TestEventContracts(t *testing.T) {
 		"farm/field_updated":            "fieldId",
 		"production/workshop_updated":   "workshopId",
 		"shop/shop_updated":             "shopId",
+		"building/house_updated":        "houseId",
 		"population/population_updated": "",
 	} {
 		t.Run(name, func(t *testing.T) {

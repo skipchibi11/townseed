@@ -28,6 +28,7 @@ const (
 	shop       = "http://127.0.0.1:18089"
 	town       = "http://127.0.0.1:18091"
 	population = "http://127.0.0.1:18092"
+	building   = "http://127.0.0.1:18093"
 	pubsub     = "http://127.0.0.1:18085/v1/projects/townseed-local"
 	idp        = "http://127.0.0.1:18090"
 )

@@ -97,6 +97,9 @@ func run(logger *slog.Logger) error {
 		messaging.RunSubscriber(ctx, client, "land.town-events", service.HandleEvent, logger)
 	})
 	background.Go(func() {
+		messaging.RunSubscriber(ctx, client, "land.building-events", service.HandleEvent, logger)
+	})
+	background.Go(func() {
 		every(ctx, 10*time.Second, func() {
 			count, err := service.ResendStalledPurchases(ctx)
 			if err != nil && ctx.Err() == nil {

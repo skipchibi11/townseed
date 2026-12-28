@@ -36,7 +36,7 @@ func checkLand() error {
 		return err
 	}
 	owners := "SELECT id, owner_id, version FROM parcels WHERE version > 0 ORDER BY id"
-	for database, owner := range map[string]string{"farm": "cultivator_id", "production": "owner_id", "shop": "owner_id"} {
+	for database, owner := range map[string]string{"farm": "cultivator_id", "production": "owner_id", "shop": "owner_id", "building": "owner_id"} {
 		// 止めたままの区画（transfer_id）があってはならない
 		if err := same(database+"の区画の複製", "land", owners,
 			database, "SELECT id, nullif("+owner+", ''), version FROM parcels WHERE transfer_id IS NULL ORDER BY id"); err != nil {

@@ -4,7 +4,7 @@ export type CropId = "carrot" | "potato" | "tomato" | "wheat" | "strawberry";
 
 export type Crop = { id: CropId; growthSeconds: number; produce: number; seeds: number };
 
-export type LandUse = "farmland" | "business";
+export type LandUse = "farmland" | "business" | "residential";
 
 export type Parcel = {
   id: string;
@@ -124,10 +124,23 @@ export type Shop = {
 /** 自分の店舗と、店舗の規則。 */
 export type Retail = { price: number; shelves: number; salesTaxPercent: number; shops: Shop[]; goods: Goods[] };
 
-/** 全員に見える街の様子。所有者、在庫、売り上げは含まない。 */
+export type House = {
+  id: string;
+  parcelId: string;
+  status: "pending" | "building" | "completed" | "cancelled";
+  startedAt: number | null;
+  completesAt: number | null;
+  /** 最後に家賃を計算した日に、住民が住んでいたか。 */
+  occupied: boolean;
+};
+
+/** 自分の住宅と、住宅の規則。secondsは建築にかかるゲーム内の秒数。 */
+export type Housing = { price: number; seconds: number; rent: number; residentsPerHouse: number; houses: House[] };
+
 /** 道の景観の段階。1が土の小道、2が石畳、3が街灯と花壇、4がベンチと噴水。 */
 export type Stage = 1 | 2 | 3 | 4;
 
+/** 全員に見える街の様子。所有者、在庫、売り上げ、入居の状況は含まない。 */
 export type Scenery = {
   /** nextAtは次の段階になる人口。最後の段階ではnull。 */
   landscape: { stage: Stage; nextAt: number | null };
@@ -136,6 +149,8 @@ export type Scenery = {
   workshops: { parcelId: string; working: boolean }[];
   /** visitsは、住民が買い物に来た回数の合計。 */
   shops: { parcelId: string; stocked: boolean; visits: number }[];
+  /** completedがfalseなら建築中。 */
+  houses: { parcelId: string; completed: boolean }[];
 };
 
 /** 街全体の人口。satisfactionは前の日の満足度（%）で、買い物の記録がなければnull。 */
@@ -219,6 +234,8 @@ export function createApi(token: string) {
     installWorkshop: (parcelId: string, key: string) => post<Workshop>("/production/v1/workshops", key, { parcelId }),
     startRun: (workshopId: string, recipe: string, batches: number, key: string) =>
       post<Run>(`/production/v1/workshops/${workshopId}/runs`, key, { recipe, batches }),
+    housing: () => call<Housing>("GET", "/building/v1/houses"),
+    buildHouse: (parcelId: string, key: string) => post<House>("/building/v1/houses", key, { parcelId }),
     async retail(): Promise<Retail> {
       const [{ price, shelves, salesTaxPercent, shops }, { goods }] = await Promise.all([
         call<Omit<Retail, "goods">>("GET", "/shop/v1/shops"),

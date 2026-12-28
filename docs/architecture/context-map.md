@@ -2,7 +2,7 @@
 
 矢印は情報の流れ（上流から下流）を表す。「将来像」の関係は見通しであり、着手時に見直す。
 
-## 現在（Phase 5の参考地価まで）
+## 現在（Phase 5の住宅まで）
 
 ```mermaid
 flowchart LR
@@ -36,6 +36,13 @@ flowchart LR
     Shop -->|"店舗の様子"| Land
     Town -->|"景観の段階"| Land
     Land -->|"参考地価"| Shop
+    Land -->|"所有者、参考地価"| Building
+    Land <-->|"売買中の区画の停止"| Building
+    Building <-->|"建築費と家賃の支払い"| Wallet
+    Population <-->|"1日分の家賃"| Building
+    Building -->|"住宅の様子"| Town
+    Building -->|"住宅の様子"| Population
+    Building -->|"住宅の様子"| Land
 ```
 
 ## 将来像
@@ -96,7 +103,7 @@ flowchart LR
 | Land → Farm | 公表された言語 | Farmは「所有者」を「耕作できるプレイヤー」に、用途を「畑を作れるか」に読み替える |
 | Farm ↔ Inventory | 公表された言語 | Farmの「作物」をInventoryの「品目」に変換する |
 | Land → Wallet | 顧客・供給者 | Landは区画の購入を、Walletの汎用的な確保と支払いに、運営の買い取りを、運営からの支払いに変換する |
-| Land ↔ Farm、Production、Shop | 顧客・供給者 | Landは売買の間、区画を止めるよう依頼する。何を「使用中」とするかは各サービスが決め、使用中かどうかだけを答える（[ADR 0017](../adr/0017-land-resale.md)） |
+| Land ↔ Farm、Production、Shop、Building | 顧客・供給者 | Landは売買の間、区画を止めるよう依頼する。何を「使用中」とするかは各サービスが決め、使用中かどうかだけを答える（[ADR 0017](../adr/0017-land-resale.md)） |
 | Land → Production、Shop | 公表された言語 | ProductionとShopは用途を「設備を設置できるか」に読み替える。追加前に決まった所有者は、Landがもう一度知らせる（[ADR 0011](../adr/0011-announce-existing-owners.md)） |
 | Production → Inventory、Wallet | 顧客・供給者 | Productionは設置を汎用的な確保と支払いに、製造を汎用的な出庫と入庫に変換する |
 | Shop → Inventory、Wallet | 顧客・供給者 | Shopは陳列を汎用的な引当に、住民への販売を代金の確保、引当からの出庫、支払いに変換する（[ADR 0012](../adr/0012-shop-sales.md)、[ADR 0016](../adr/0016-residents-purchases.md)） |
@@ -108,6 +115,10 @@ flowchart LR
 | Population → Town | 公表された言語 | Populationは人口だけを知らせる。Townは、それを道の景観の段階に読み替える（[ADR 0013](../adr/0013-population-and-town.md)） |
 | Production、Shop、Town → Land | 公表された言語 | Landは、設備の様子を「設備のある区画か」に、景観の段階を割合に読み替え、参考地価を計算する（[ADR 0020](../adr/0020-reference-price.md)） |
 | Land → Shop（参考地価） | 公表された言語 | Shopは、参考地価を同じ価格の棚から売る順だけに使う。届いていなくても販売は止めない |
+| Land → Building | 公表された言語 | Buildingは、用途を「住宅を建てられるか」に、参考地価を人が住む家を選ぶ順に読み替える。届いていない区画は最も低いものとして扱う（[ADR 0021](../adr/0021-housing.md)） |
+| Building → Wallet | 顧客・供給者 | Buildingは建築費と家賃を、汎用的な確保と支払いに変換する |
+| Population → Building | 顧客・供給者 | Populationは日付と人口だけを知らせる。どの家に人が住むかはBuildingが決め、払えた合計だけを答える |
+| Building → Population、Town、Land | 公表された言語 | Buildingは、住宅が完成したかだけを知らせる。Populationは人口の上限に、Townは見た目に、Landは参考地価に読み替える。入居の状況は知らせない |
 | 各コンテキスト → Economy、News | 公表された言語 | 受信専用とし、元のコンテキストに影響を与えない |
 
 ## 境界の判断

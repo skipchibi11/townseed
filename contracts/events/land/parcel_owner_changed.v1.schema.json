@@ -62,10 +62,11 @@
             "string",
             "null"
           ],
-          "description": "用途。農地か商工業地。所有者がいなければnull。項目がない場合は農地とみなす",
+          "description": "用途。農地、商工業地、住宅地のいずれか。所有者がいなければnull。項目がない場合は農地とみなす",
           "enum": [
             "farmland",
             "business",
+            "residential",
             null
           ]
         }

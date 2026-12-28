@@ -14,7 +14,7 @@ export function PopulationPanel({ population: town, landscape }: Props) {
       <section>
         <h2>街の人口</h2>
         <p>{count(town.population)}人（上限{count(town.limit)}人）</p>
-        <p><small>所有者のいる区画が1つ増えるごとに、上限が5人増えます</small></p>
+        <p><small>所有者のいる区画が1つ増えるごとに、上限が5人増えます。住宅が1軒完成すると、さらに15人増えます</small></p>
       </section>
       {landscape && (
         <section>

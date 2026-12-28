@@ -37,6 +37,14 @@ type Shop struct {
 	Version int64  `json:"version"`
 }
 
+// House は住宅の様子。
+type House struct {
+	Parcel    string `json:"parcelId"`
+	Completed bool   `json:"completed"`
+	Removed   bool   `json:"removed,omitempty"` // 撤去したか
+	Version   int64  `json:"version"`
+}
+
 // Population は街の人口。
 type Population struct {
 	Population int64 `json:"population"`
@@ -55,6 +63,7 @@ type Scenery struct {
 	Fields     []Field
 	Workshops  []Workshop
 	Shops      []Shop
+	Houses     []House
 }
 
 // Store は街の様子を保存する。Saveは、保存済みの版より新しいときだけ上書きする。
@@ -62,6 +71,7 @@ type Store interface {
 	SaveField(ctx context.Context, field Field) error
 	SaveWorkshop(ctx context.Context, workshop Workshop) error
 	SaveShop(ctx context.Context, shop Shop) error
+	SaveHouse(ctx context.Context, house House) error
 	// SavePopulation は、人口を上書きしたときだけ、eventも同時に記録する。
 	SavePopulation(ctx context.Context, population Population, event Event) error
 	Scenery(ctx context.Context) (Scenery, error)
@@ -91,6 +101,8 @@ func (s *Service) HandleEvent(ctx context.Context, event InboundEvent) error {
 		return save(ctx, event, s.store.SaveWorkshop, func(w Workshop) int64 { return w.Version })
 	case "shop.shop_updated.v1":
 		return save(ctx, event, s.store.SaveShop, func(s Shop) int64 { return s.Version })
+	case "building.house_updated.v1":
+		return save(ctx, event, s.store.SaveHouse, func(h House) int64 { return h.Version })
 	case "population.population_updated.v1":
 		return save(ctx, event, s.savePopulation, func(p Population) int64 { return p.Version })
 	}

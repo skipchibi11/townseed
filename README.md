@@ -18,13 +18,13 @@
 ```sh
 nvm use         # .nvmrc のNode.jsに切り替える
 make init       # .env の作成とWebの依存パッケージの導入（初回のみ）
-make up         # 10のサービス、PostgreSQL、Pub/Sub Emulator、開発用IdP
+make up         # 11のサービス、PostgreSQL、Pub/Sub Emulator、開発用IdP
 make web        # Webの開発サーバー
 ```
 
 <http://localhost:5173> を開き、好きなログイン名（例: `alice`）を入れると始められます。パスワードはありません。
 
-開発環境では、栽培も製造も現実の1分で終わります。標準の時間（ニンジンは1時間、小麦粉は30分など）で試すには、`.env` の `MAX_WORK_SECONDS` を空にして `make up` を実行してください。すでに始めた栽培と製造の時間は変わりません。登録時の初期資金も、標準の1,000シードではなく5,000シードです（`STARTER_FUNDS`）。人口の増減などゲーム内の1日の速さは `GAME_TIME_RATE` で決まり、標準では現実の1時間です。こちらを変えるとゲーム内時間が飛ぶため、`make reset` で開発用のデータを消してから `make up` を実行してください。
+開発環境では、栽培、製造、建築は現実の1分で終わります。標準の時間（ニンジンは1時間、小麦粉は30分など）で試すには、`.env` の `MAX_WORK_SECONDS` を空にして `make up` を実行してください。すでに始めた栽培、製造、建築の時間は変わりません。登録時の初期資金も、標準の1,000シードではなく5,000シードです（`STARTER_FUNDS`）。人口の増減などゲーム内の1日の速さは `GAME_TIME_RATE` で決まり、標準では現実の1時間です。こちらを変えるとゲーム内時間が飛ぶため、`make reset` で開発用のデータを消してから `make up` を実行してください。
 
 | 対象 | URL | 変更する変数 |
 |---|---|---|
@@ -39,6 +39,7 @@ make web        # Webの開発サーバー
 | Shop | http://127.0.0.1:8089/readyz | `SHOP_PORT` |
 | Town | http://127.0.0.1:8091/readyz | `TOWN_PORT` |
 | Population | http://127.0.0.1:8092/readyz | `POPULATION_PORT` |
+| Building | http://127.0.0.1:8093/readyz | `BUILDING_PORT` |
 | 開発用IdP | http://127.0.0.1:8090/jwks | `DEVIDP_PORT` |
 | PostgreSQL | 127.0.0.1:5432 | `POSTGRES_PORT` |
 | Pub/Sub Emulator | http://127.0.0.1:8085 | `PUBSUB_PORT` |
@@ -62,7 +63,7 @@ make test-browser          # 専用の環境とWebを起動し、画面の操作
 
 ```text
 apps/web/            React + TypeScript + Vite（browser/ は画面の操作のテスト）
-services/            Goサービス（player、land、inventory、farm、wallet、market、production、shop、town、population）
+services/            Goサービス（player、land、inventory、farm、wallet、market、production、shop、town、population、building）
 tools/devidp/        開発用IdP（ローカル専用）
 tests/e2e/           全サービスを通したテスト
 contracts/           OpenAPIとイベントの契約

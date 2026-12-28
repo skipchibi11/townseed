@@ -31,7 +31,7 @@ type population struct {
 // newPopulation の時計は10日目の12時から始まり、現実の1時間がゲーム内の1日になる。
 func newPopulation(t *testing.T) *population {
 	epoch := time.Date(2026, 12, 28, 0, 0, 0, 0, time.UTC)
-	p := &population{T: t, pool: openDatabase(t, "purchases, days, parcels, outbox, processed_events"), now: epoch.Add(10*time.Hour + 30*time.Minute)}
+	p := &population{T: t, pool: openDatabase(t, "purchases, days, parcels, houses, outbox, processed_events"), now: epoch.Add(10*time.Hour + 30*time.Minute)}
 	p.service = application.NewService(persistence.NewStore(p.pool), func() time.Time { return p.now }, domain.Calendar{Epoch: epoch, Rate: 24})
 	p.handler = httpapi.NewHandler(p.service, p.pool, authenticate, slog.New(slog.DiscardHandler))
 	return p
@@ -71,6 +71,24 @@ func (p *population) issue() {
 		p.Fatal(err)
 	}
 	p.send("wallet.allowance_completed.v1", `{"allowanceId":%q,"issued":600}`, id)
+}
+
+// payRent は、今日の家賃の支払いを終える。
+func (p *population) payRent() {
+	p.Helper()
+	var id string
+	if err := p.pool.QueryRow(p.Context(), "SELECT rent_id::text FROM days WHERE rent_id IS NOT NULL AND rent_paid IS NULL").Scan(&id); err != nil {
+		p.Fatal(err)
+	}
+	p.send("building.rent_completed.v1", `{"rentId":%q,"paid":20}`, id)
+}
+
+// prepare は、今日の発行と家賃を終え、住民が買い物をできるようにする。
+func (p *population) prepare() {
+	p.Helper()
+	p.issue()
+	p.advance(0)
+	p.payRent()
 }
 
 // waiting は、結果を待つ買い物のIDと、欲しい数の合計を返す。
@@ -129,13 +147,31 @@ func TestPopulation(t *testing.T) {
 	p.send("land.parcel_owner_changed.v1", `{"parcelId":%q,"ownerId":"carol","use":"business","version":5}`, parcel)
 	p.expect(`{"limit":25,"population":20,"satisfaction":null}`)
 
-	// 住民は、発行を受け取ってから、過ぎた時間の分をまとめて買う
-	if n := count(t, p.pool, "SELECT count(*) FROM purchases"); n != 0 {
-		t.Fatal("residents shopped before the allowance")
+	// 完成した住宅は、空き家でも上限を増やす。建築中と撤去の後は数えず、古い通知では戻らない
+	for _, tt := range []struct {
+		fields         string
+		version, limit int
+	}{{`"completed":false`, 1, 25}, {`"completed":true`, 2, 40}, {`"completed":false,"removed":true`, 3, 25}, {`"completed":true`, 2, 25}, {`"completed":true`, 5, 40}, {`"completed":false,"removed":true`, 6, 25}} {
+		p.send("building.house_updated.v1", `{"houseId":%q,"parcelId":%q,%s,"version":%d}`, uuid.New().String(), parcel, tt.fields, tt.version)
+		p.expect(fmt.Sprintf(`{"limit":%d,"population":20,"satisfaction":null}`, tt.limit))
 	}
+
+	// 住民は、発行を受け取り、家賃を払ってから、過ぎた時間の分をまとめて買う
+	requests := func(wantRents, wantPurchases int) {
+		t.Helper()
+		p.advance(0)
+		p.advance(0)
+		rents := count(t, p.pool, `SELECT count(*) FROM outbox o JOIN days d ON o.aggregate_id = d.rent_id::text
+			WHERE o.envelope->>'eventType' = 'building.rent_requested.v1' AND o.envelope->'data' = '{"date":10,"population":20}'::jsonb || jsonb_build_object('rentId', d.rent_id)`)
+		if purchases := count(t, p.pool, "SELECT count(*) FROM purchases"); rents != wantRents || purchases != wantPurchases {
+			t.Fatalf("rents = %d, purchases = %d; want %d, %d", rents, purchases, wantRents, wantPurchases)
+		}
+	}
+	requests(0, 0)
 	p.issue()
-	p.advance(0)
-	p.advance(0)
+	requests(1, 0)
+	p.payRent()
+	requests(1, 1)
 	p.buy(10, 6)
 	p.advance(0)
 	p.expect(`{"limit":25,"population":20,"satisfaction":null}`)
@@ -147,7 +183,7 @@ func TestPopulation(t *testing.T) {
 	p.buy(10, 6)
 	p.advance(1)
 	p.expect(`{"limit":25,"population":21,"satisfaction":60}`)
-	p.issue()
+	p.prepare()
 	p.now = p.now.Add(time.Hour)
 	p.advance(0)
 	p.buy(21, 6)
@@ -160,7 +196,7 @@ func TestHourlyPurchases(t *testing.T) {
 	p := newPopulation(t)
 	p.now = p.now.Truncate(time.Hour)
 	p.advance(1)
-	p.issue()
+	p.prepare()
 	for range 24 {
 		p.now = p.now.Add(time.Hour / 24)
 		p.advance(0)
@@ -208,6 +244,10 @@ func TestAdvanceAfterDowntime(t *testing.T) {
 		}
 		p.issue()
 		if n := together(); n != 0 {
+			t.Fatalf("advanced %d days without the rent", n)
+		}
+		p.payRent()
+		if n := together(); n != 0 {
 			t.Fatalf("advanced %d days without the purchase", n)
 		}
 		p.buy(20, 0)
@@ -216,6 +256,8 @@ func TestAdvanceAfterDowntime(t *testing.T) {
 		}
 	}
 	p.issue()
+	together()
+	p.payRent()
 	together()
 	p.buy(10, 0) // 今日の12時までの分
 	if n := count(t, p.pool, "SELECT count(*) FROM days WHERE date BETWEEN 10 AND 15"); n != 6 {
@@ -226,8 +268,8 @@ func TestAdvanceAfterDowntime(t *testing.T) {
 		AND o.envelope->'data' = jsonb_build_object('allowanceId', d.allowance_id, 'amount', 600, 'limit', 4200)`); n != 6 {
 		t.Fatalf("days with a request = %d, want 6", n)
 	}
-	if n := count(t, p.pool, "SELECT count(*) FROM outbox WHERE envelope->>'eventType' LIKE '%_requested.v1'"); n != 12 {
-		t.Fatalf("requests = %d, want 12", n)
+	if n := count(t, p.pool, "SELECT count(*) FROM outbox WHERE envelope->>'eventType' LIKE '%_requested.v1'"); n != 18 {
+		t.Fatalf("requests = %d, want 18", n)
 	}
 	// 人口は、日が始まるたびに1回だけ知らせる
 	if n := count(t, p.pool, `SELECT count(*) FROM outbox o JOIN days d
@@ -303,6 +345,26 @@ func TestResendStalled(t *testing.T) {
 	}
 
 	p.advance(0)
+	var rent string
+	if err := p.pool.QueryRow(t.Context(), "SELECT rent_id::text FROM days").Scan(&rent); err != nil {
+		t.Fatal(err)
+	}
+	resend(0)
+	p.now = p.now.Add(application.StalledAfter)
+	resend(1)
+	resend(0)
+	if n := count(t, p.pool, "SELECT count(DISTINCT envelope->'data') FROM outbox WHERE aggregate_id = $1", rent); n != 1 {
+		t.Fatalf("rent was resent with %d different contents", n)
+	}
+	p.send("building.rent_completed.v1", `{"rentId":%q,"paid":20}`, uuid.New().String()) // 知らないID
+	p.send("building.rent_completed.v1", `{"rentId":%q,"paid":0}`, rent)
+	p.now = p.now.Add(application.StalledAfter)
+	resend(0)
+	if n := count(t, p.pool, "SELECT count(*) FROM days WHERE rent_paid = 0"); n != 1 {
+		t.Fatal("rent is not saved")
+	}
+
+	p.advance(0)
 	purchase, wanted := p.waiting()
 	resend(0)
 	p.now = p.now.Add(application.StalledAfter)
@@ -323,12 +385,14 @@ func TestResendStalled(t *testing.T) {
 func TestDatabaseConstraints(t *testing.T) {
 	p := newPopulation(t)
 	p.advance(1)
-	p.issue()
+	p.prepare()
 	p.advance(0)
 	for name, statement := range map[string]string{
 		"下限を下回る人口":     "UPDATE days SET population = 19",
 		"欲しい数を超える買い物":  "UPDATE days SET bought = 1",
 		"同じ日の2つ目の記録":   "INSERT INTO days SELECT date, population, wanted, bought, gen_random_uuid(), issued, requested_at, hours FROM days",
+		"依頼していない家賃":    "UPDATE days SET rent_id = NULL",
+		"負の家賃":         "UPDATE days SET rent_paid = -1",
 		"24時間を超える買い物":  "UPDATE days SET hours = 25",
 		"同時に待つ2つ目の買い物": "INSERT INTO purchases SELECT gen_random_uuid(), date, 20, 21, 1, NULL, requested_at FROM purchases",
 		"同じ時間の2つ目の買い物": "INSERT INTO purchases SELECT gen_random_uuid(), date, from_hour, to_hour, wanted, 0, requested_at FROM purchases",

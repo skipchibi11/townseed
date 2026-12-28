@@ -64,7 +64,7 @@ func run(logger *slog.Logger) error {
 
 	var background sync.WaitGroup
 	background.Go(func() { messaging.RunRelay(ctx, client, store, logger) })
-	for _, subscription := range []string{"town.farm-events", "town.production-events", "town.shop-events", "town.population-events"} {
+	for _, subscription := range []string{"town.farm-events", "town.production-events", "town.shop-events", "town.building-events", "town.population-events"} {
 		background.Go(func() { messaging.RunSubscriber(ctx, client, subscription, service.HandleEvent, logger) })
 	}
 

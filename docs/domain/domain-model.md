@@ -1,6 +1,6 @@
 # ドメインモデル
 
-Phase 1〜2と、Phase 3で実装した分を対象とする。Player、Parcel、Field、Stock、Account、Hold、LedgerEntry、ParcelPurchase、Reservation、Transfer、Issue、Receipt、Listing、Order、Workshop、Run、Shop、Display、Sale、Payout、Allowance、Censusは実装済み。
+Phase 5の住宅までに実装した分を対象とする。Player、Parcel、Field、Stock、Account、Hold、LedgerEntry、ParcelPurchase、Reservation、Transfer、Issue、Receipt、Listing、Order、Workshop、Run、Shop、Display、Sale、Payout、Allowance、Census、House、Rentは実装済み。
 
 ## 集約
 
@@ -162,6 +162,32 @@ classDiagram
             SaleStatus status
         }
     }
+    namespace BuildingContext {
+        class House {
+            HouseId id
+            ParcelId parcelId
+            Money price
+            bool paid
+            HouseStatus status
+            GameTime startedAt
+            GameTime completesAt
+            complete(now)
+        }
+        class Rent {
+            RentId id
+            int64 date
+            int64 population
+            Money paid
+            occupied()
+        }
+        class Payment {
+            PaymentId id
+            HouseId house
+            PlayerId payee
+            Money amount
+            PaymentStatus status
+        }
+    }
     namespace WalletContext {
         class Account {
             AccountId id
@@ -205,6 +231,9 @@ classDiagram
     Shop ..> Parcel : ParcelId
     Display ..> Shop : ShopId
     Sale ..> Display : DisplayId
+    House ..> Parcel : ParcelId
+    Rent "1" *-- "*" Payment : 入居中の家ごと
+    Payment ..> House : HouseId
     LedgerEntry ..> Account : AccountId
 ```
 
@@ -231,11 +260,13 @@ classDiagram
 | Shop | 1区画に1つ。商工業地に、その所有者だけが設置できる。代金を確保するまで使えない |
 | Display | `0 ≤ remaining ≤ quantity`。加工品だけで、販売価格は1以上かつ基準価格以下。1つの棚に進行中の陳列は1つ |
 | Sale | 1つの陳列で、同じ買い物に1件だけ。住民の代金を確保してから出庫し、出庫してから支払いを受ける。確保できなければ取り消し、商品を棚に戻す |
+| House | 1区画に1軒。住宅地に、その所有者だけが建てられる。代金を確保してから期限までは完成しない。建築費の支払いが済むまで、区画は売れない |
+| Rent | 1日に1件。その日の始まりまでに完成した住宅のうち、人口÷15軒（端数は切り捨て）までに払う。1軒につき1日に1回だけ |
 | Account | `0 ≤ held ≤ balance`。運営の口座だけは負の残高を認める。全口座の残高の合計は0 |
 | Hold | 支払えるのはプレイヤーと住民、受け取れるのはプレイヤーと運営だけ。支払先と金額は後から変えない。支払いと解除は、確保中のものにどちらか1回だけ |
 | Payout | 金額は1以上。同じIDの支払いは1回だけ |
 | Allowance | 発行後の住民の残高は、発行の前から超えていない限り上限を超えない。同じIDの発行は1回だけ |
-| Census | 1日に1件。人口は20人を下回らず、増えるときに上限を超えない。買えた数は、欲しがった数を超えない。結果を待つ買い物は1件だけで、1日分がそろうまで次の日へ進まない |
+| Census | 1日に1件。人口は20人を下回らず、増えるときに上限を超えない。買えた数は、欲しがった数を超えない。結果を待つ買い物は1件だけで、家賃の結果が届くまで買い物を始めない。1日分がそろうまで次の日へ進まない |
 | LedgerEntry | 金額は1以上。作成後に変更しない。移動元と移動先は異なる口座 |
 
 同時更新では、集約の版による楽観的ロックか行ロックを使い、数量と残高にはCHECK制約も付ける。
@@ -354,13 +385,28 @@ stateDiagram-v2
     Cancelled --> [*]
 ```
 
+## 住宅の状態
+
+```mermaid
+stateDiagram-v2
+    [*] --> Pending: 建築を受け付け
+    Pending --> Building: 建築費を確保
+    Pending --> Cancelled: 残高不足、または口座がない
+    Building --> Completed: 期限を過ぎて完成
+    Completed --> Removed: 運営が区画を買い取った
+    Cancelled --> [*]: 同じ区画でやり直せる
+    Removed --> [*]
+```
+
+建築費の支払いは建築と並行して進み、完成を待たせない。家賃の支払いは、[販売](#販売の状態)から出庫を除いた流れで進む。
+
 ## ドメインイベント（Phase 1）
 
 | イベント | 発行元 | 受信側の処理 |
 |---|---|---|
 | `player.registered` | Player | Landが初期区画を、Inventoryが種を付与する |
 | `land.town_expanded` | Land | Playerが登録の定員を引き上げる |
-| `land.parcel_owner_changed` | Land | Farmが耕作者と農地かどうかを、ProductionとShopが所有者と商工業地かどうかを、Populationが所有者のいる区画の数を更新する |
+| `land.parcel_owner_changed` | Land | Farmが耕作者と農地かどうかを、ProductionとShopが所有者と商工業地かどうかを、Buildingが所有者と住宅地かどうかを、Populationが所有者のいる区画の数を更新する |
 | `farm.planting_requested` | Farm | Inventoryが種を出庫する |
 | `inventory.seed_consumed` | Inventory | Farmが成長を開始する |
 | `inventory.seed_rejected` | Inventory | Farmが栽培を取り消す |
@@ -402,3 +448,11 @@ stateDiagram-v2
 | `shop.purchase_completed` | Shop | 住民の買い物で買える数が決まった。Populationが、その日の記録に加える |
 | `shop.shop_updated` | Shop | 店舗が使えるようになった時と、陳列の開始、終了、販売のたびに、Townが店舗の様子を更新する |
 | `population.population_updated` | Population | ゲーム内の1日が始まるたびに、Townが人口を更新し、道の景観の段階を決める |
+
+## ドメインイベント（Phase 5の住宅、実装済みの分）
+
+| イベント | 発行元 | 受信側の処理 |
+|---|---|---|
+| `building.house_updated` | Building | 建築の開始、完成、撤去のたびに、Townが住宅の様子を、Populationが人口の上限を、Landが参考地価に数える住宅を更新する |
+| `building.rent_requested` | Population | Buildingが、その日に人が住む家を決め、家賃の確保をWalletに依頼する |
+| `building.rent_completed` | Building | その日の家賃で払える合計が決まった。Populationが、その日の買い物を始める |
