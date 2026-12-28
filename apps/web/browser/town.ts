@@ -1,7 +1,18 @@
-import { type Browser, expect, type Page } from "@playwright/test";
+import { test as base, type Browser, expect, type Page } from "@playwright/test";
 import type { Parcel } from "../src/api";
 import { toView } from "../src/streets";
 import { TILE_H, TILE_W } from "../src/tileArt";
+
+/** 終わったテストの画面を閉じる。残すと、描画と通信を続けて、ほかのテストを遅くする。失敗したときは、調べるために残す。 */
+export const test = base.extend<{ closePages: void }>({
+  closePages: [
+    async ({ browser }, use, info) => {
+      await use();
+      if (info.status === info.expectedStatus) await Promise.all(browser.contexts().map((context) => context.close()));
+    },
+    { auto: true },
+  ],
+});
 
 /** 新しいプレイヤーとして参加し、街の画面を開く。 */
 export async function join(browser: Browser, name: string): Promise<Page> {

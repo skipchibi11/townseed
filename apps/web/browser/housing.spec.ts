@@ -1,5 +1,5 @@
-import { expect, test } from "@playwright/test";
-import { expectArtToChange, join, selectParcelForSale } from "./town";
+import { expect } from "@playwright/test";
+import { expectArtToChange, join, selectParcelForSale, test } from "./town";
 
 test("住宅地を買って家を建て、住民から家賃を受け取る", async ({ browser }) => {
   test.setTimeout(120_000);

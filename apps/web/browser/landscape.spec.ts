@@ -1,6 +1,6 @@
-import { expect, test } from "@playwright/test";
+import { expect } from "@playwright/test";
 import type { Scenery } from "../src/api";
-import { join } from "./town";
+import { join, test } from "./town";
 
 test("人口に応じて、道の景観が4段階で変わる", async ({ browser }) => {
   const page = await join(browser, "庭師");

@@ -1,6 +1,6 @@
-import { expect, type Page, test } from "@playwright/test";
+import { expect, type Page } from "@playwright/test";
 import type { Parcel } from "../src/api";
-import { expectArtToChange, join, selectParcel, selectParcelForSale } from "./town";
+import { expectArtToChange, join, selectParcel, selectParcelForSale, test } from "./town";
 
 test("買った農地を売り出し、ほかのプレイヤーが畑ごと買い、運営に売る", async ({ browser }) => {
   const [seller, buyer] = await Promise.all([join(browser, "地主"), join(browser, "買い手")]);

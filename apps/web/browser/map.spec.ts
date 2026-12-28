@@ -1,5 +1,5 @@
-import { expect, type Page, test } from "@playwright/test";
-import { join, selectParcelForSale } from "./town";
+import { expect, type Page } from "@playwright/test";
+import { join, selectParcelForSale, test } from "./town";
 
 test("地図で区画を選んだ後に拡大や縮小をしても、選んだ区画は変わらない", async ({ browser }) => {
   const page = await join(browser, "旅人");

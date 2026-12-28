@@ -1,5 +1,5 @@
-import { expect, test } from "@playwright/test";
-import { expectArtToChange, join, selectParcelForSale } from "./town";
+import { expect } from "@playwright/test";
+import { expectArtToChange, join, selectParcelForSale, test } from "./town";
 
 test("商工業地を買い、小麦からパンを作り、店舗で売る", async ({ browser }) => {
   const page = await join(browser, "パン屋");

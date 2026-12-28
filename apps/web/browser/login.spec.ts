@@ -1,5 +1,5 @@
-import { expect, test } from "@playwright/test";
-import { join } from "./town";
+import { expect } from "@playwright/test";
+import { join, test } from "./town";
 
 test("ログアウトして別の人でログインすると、その人の画面になる", async ({ browser }) => {
   const page = await join(browser, "みひろ");

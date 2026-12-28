@@ -1,5 +1,5 @@
-import { expect, type Page, test } from "@playwright/test";
-import { join, selectParcelForSale } from "./town";
+import { expect, type Page } from "@playwright/test";
+import { join, selectParcelForSale, test } from "./town";
 
 /** 石畳になる50人まで増えられるよう、区画の持ち主を増やす。 */
 async function addNeighbors(page: Page, count: number) {

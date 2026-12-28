@@ -1,6 +1,6 @@
-import { expect, test } from "@playwright/test";
+import { expect } from "@playwright/test";
 import type { Parcel } from "../src/api";
-import { expectArtToChange, join, selectParcel } from "./town";
+import { expectArtToChange, join, selectParcel, test } from "./town";
 
 test("ほかのプレイヤーの畑が、作られ、育つ様子のまま地図に見える", async ({ browser }) => {
   const [farmer, visitor] = await Promise.all([join(browser, "農家"), join(browser, "お隣")]);

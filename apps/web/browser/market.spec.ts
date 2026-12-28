@@ -1,5 +1,5 @@
-import { expect, test } from "@playwright/test";
-import { join } from "./town";
+import { expect } from "@playwright/test";
+import { join, test } from "./town";
 
 test("収穫した作物を市場に出し、ほかのプレイヤーが一部を買い、残りを取り下げる", async ({ browser }) => {
   const [seller, buyer] = await Promise.all([join(browser, "売り手"), join(browser, "買い手")]);

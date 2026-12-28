@@ -1,6 +1,6 @@
-import { expect, test } from "@playwright/test";
+import { expect } from "@playwright/test";
 import type { Holdings, Parcel } from "../src/api";
-import { join, selectParcel } from "./town";
+import { join, selectParcel, test } from "./town";
 
 test("街が広がると、地図に新しい区画と道が増え、選んで購入の画面を開ける", async ({ browser }) => {
   const page = await join(browser, "開拓者");

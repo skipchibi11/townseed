@@ -1,5 +1,5 @@
-import { expect, test } from "@playwright/test";
-import { join, selectParcelForSale } from "./town";
+import { expect } from "@playwright/test";
+import { join, selectParcelForSale, test } from "./town";
 
 test("人口と需要を確かめられ、区画が売れると人口の上限が増える", async ({ browser }) => {
   const page = await join(browser, "町長");
