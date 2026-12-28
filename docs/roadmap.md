@@ -14,6 +14,8 @@
 
 Phase 5では、[土地の売却](requirements.md#土地の売却の仕様phase-5)から始めた。Phase 5以降の「追加するサービス」は案であり、着手時に境界を見直す。
 
+Phase 6では、外部に公開する前に本番のログインを導入する。Identity PlatformによるGoogleログインだけとし、メールアドレスはゲームのデータに残さない（[ADR 0004](adr/0004-authentication.md)）。
+
 ## Phase 5の範囲（進行中）
 
 仕様は[土地の売却](requirements.md#土地の売却の仕様phase-5)と[そのほかの仕様](requirements.md#phase-5のそのほかの仕様)にまとめた。
