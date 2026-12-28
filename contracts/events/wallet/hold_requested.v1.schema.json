@@ -34,7 +34,6 @@
       "type": "object",
       "required": [
         "holdId",
-        "payerId",
         "payee",
         "amount",
         "purpose"
@@ -47,9 +46,22 @@
         },
         "payerId": {
           "type": "string",
-          "description": "支払うプレイヤーのID",
+          "description": "支払うプレイヤーのID。住民が支払うときは省く",
           "minLength": 1,
           "maxLength": 128
+        },
+        "payer": {
+          "type": "object",
+          "description": "プレイヤー以外の支払う側",
+          "required": [
+            "kind"
+          ],
+          "properties": {
+            "kind": {
+              "const": "residents",
+              "description": "住民の口座"
+            }
+          }
         },
         "payee": {
           "description": "支払先。確保の時点で決め、後から変えない",
@@ -97,7 +109,19 @@
           "description": "用途。取引履歴に表示する",
           "pattern": "^[a-z][a-z_]{0,63}$"
         }
-      }
+      },
+      "oneOf": [
+        {
+          "required": [
+            "payerId"
+          ]
+        },
+        {
+          "required": [
+            "payer"
+          ]
+        }
+      ]
     }
   },
   "examples": [
@@ -132,6 +156,25 @@
         },
         "amount": 120,
         "purpose": "goods_purchase"
+      }
+    },
+    {
+      "eventId": "0199f6c2-0000-7000-8000-00000000000a",
+      "eventType": "wallet.hold_requested.v1",
+      "occurredAt": "2026-12-27T13:00:00Z",
+      "aggregateId": "0199f6c2-0000-7000-8000-000000000003",
+      "correlationId": "0199f6c2-0000-7000-8000-00000000000b",
+      "data": {
+        "holdId": "0199f6c2-0000-7000-8000-000000000003",
+        "payer": {
+          "kind": "residents"
+        },
+        "payee": {
+          "kind": "player",
+          "playerId": "bob"
+        },
+        "amount": 38,
+        "purpose": "shop_sale"
       }
     }
   ]

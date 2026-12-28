@@ -29,8 +29,8 @@ type wallet struct {
 }
 
 func newWallet(t *testing.T, players ...string) wallet {
-	pool := openDatabase(t, "accounts, holds, payouts, ledger_entries, outbox, processed_events")
-	if _, err := pool.Exec(t.Context(), "INSERT INTO accounts (kind) VALUES ('operator')"); err != nil {
+	pool := openDatabase(t, "accounts, holds, payouts, allowances, ledger_entries, outbox, processed_events")
+	if _, err := pool.Exec(t.Context(), "INSERT INTO accounts (kind) VALUES ('operator'), ('residents')"); err != nil {
 		t.Fatal(err)
 	}
 	service := application.NewService(persistence.NewStore(pool), time.Now)
@@ -115,7 +115,7 @@ func (w wallet) checkLedger() {
 			(SELECT coalesce(sum(CASE WHEN to_account = a.id THEN amount ELSE -amount END), 0)
 			 FROM ledger_entries WHERE a.id IN (from_account, to_account))`,
 		"確保と一致しない口座の数": `SELECT count(*) FROM accounts a WHERE held <>
-			(SELECT coalesce(sum(amount), 0) FROM holds WHERE payer_id = a.player_id AND status = 'placed')`,
+			(SELECT coalesce(sum(amount), 0) FROM holds WHERE payer_kind = a.kind AND payer_player_id = coalesce(a.player_id, '') AND status = 'placed')`,
 	} {
 		var n int
 		// 後始末の時点ではテストのcontextが終わっているため、別のcontextを使う
@@ -352,6 +352,8 @@ func TestDatabaseConstraints(t *testing.T) {
 		"負の残高":      "UPDATE accounts SET balance = -1 WHERE player_id = 'alice'",
 		"残高を超える確保":  "UPDATE accounts SET held = 1001 WHERE player_id = 'alice'",
 		"2つ目の運営の口座": "INSERT INTO accounts (kind) VALUES ('operator')",
+		"2つ目の住民の口座": "INSERT INTO accounts (kind) VALUES ('residents')",
+		"住民の負の残高":   "UPDATE accounts SET balance = -1 WHERE kind = 'residents'",
 	} {
 		if _, err := w.pool.Exec(t.Context(), statement); err == nil {
 			t.Errorf("%s is allowed", name)

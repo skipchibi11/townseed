@@ -1,0 +1,75 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "wallet.allowance_requested.v1",
+  "description": "運営から住民の口座へ通貨を発行する依頼。Walletが受け、allowance_completedで答える",
+  "type": "object",
+  "required": [
+    "eventId",
+    "eventType",
+    "occurredAt",
+    "aggregateId",
+    "correlationId",
+    "data"
+  ],
+  "properties": {
+    "eventId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "eventType": {
+      "const": "wallet.allowance_requested.v1"
+    },
+    "occurredAt": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "aggregateId": {
+      "type": "string"
+    },
+    "correlationId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "data": {
+      "type": "object",
+      "required": [
+        "allowanceId",
+        "amount",
+        "limit"
+      ],
+      "properties": {
+        "allowanceId": {
+          "type": "string",
+          "description": "発行ID。依頼元が決める。同じ日の分には同じIDを使う",
+          "format": "uuid"
+        },
+        "amount": {
+          "type": "integer",
+          "format": "int64",
+          "description": "発行したい金額",
+          "minimum": 1
+        },
+        "limit": {
+          "type": "integer",
+          "format": "int64",
+          "description": "発行後の残高の上限。確保中の金額も残高に含める。超える分は発行しない",
+          "minimum": 1
+        }
+      }
+    }
+  },
+  "examples": [
+    {
+      "eventId": "0199f6c2-0000-7000-8000-00000000000a",
+      "eventType": "wallet.allowance_requested.v1",
+      "occurredAt": "2026-12-28T13:00:00Z",
+      "aggregateId": "0199f6c2-0000-7000-8000-000000000008",
+      "correlationId": "0199f6c2-0000-7000-8000-00000000000b",
+      "data": {
+        "allowanceId": "0199f6c2-0000-7000-8000-000000000008",
+        "amount": 600,
+        "limit": 4200
+      }
+    }
+  ]
+}

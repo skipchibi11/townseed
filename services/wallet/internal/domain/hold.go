@@ -31,7 +31,7 @@ const (
 // HoldTerms は確保の条件。同じIDの依頼が再送されたものかを、値の比較で判定する。
 type HoldTerms struct {
 	ID      HoldID
-	Payer   PlayerID
+	Payer   Owner
 	Payee   Owner
 	Amount  Money
 	Purpose string
@@ -46,11 +46,12 @@ type Hold struct {
 
 var purposePattern = regexp.MustCompile(`^[a-z][a-z_]{0,63}$`)
 
-// NewHold は、条件を確かめて確保を作る。
+// NewHold は、条件を確かめて確保を作る。支払えるのはプレイヤーと住民、受け取れるのはプレイヤーと運営だけ。
 func NewHold(terms HoldTerms) (Hold, error) {
 	switch {
-	case terms.ID == "", terms.Payer == "", !terms.Payee.valid(), terms.Payee == PlayerOwner(terms.Payer),
-		terms.Amount < 1, !purposePattern.MatchString(terms.Purpose):
+	case terms.ID == "", terms.Amount < 1, terms.Payer == terms.Payee,
+		!terms.Payer.isPlayer() && terms.Payer != Residents, !terms.Payee.isPlayer() && terms.Payee != Operator,
+		!purposePattern.MatchString(terms.Purpose):
 		return Hold{}, ErrInvalidHold
 	}
 	return Hold{HoldTerms: terms, Status: HoldPlaced}, nil

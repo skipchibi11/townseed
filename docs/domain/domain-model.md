@@ -1,6 +1,6 @@
 # ドメインモデル
 
-Phase 1〜2と、Phase 3で実装した分を対象とする。Player、Parcel、Field、Stock、Account、Hold、LedgerEntry、ParcelPurchase、Reservation、Transfer、Issue、Receipt、Listing、Order、Workshop、Run、Shop、Display、Sale、Payoutは実装済み。
+Phase 1〜2と、Phase 3で実装した分を対象とする。Player、Parcel、Field、Stock、Account、Hold、LedgerEntry、ParcelPurchase、Reservation、Transfer、Issue、Receipt、Listing、Order、Workshop、Run、Shop、Display、Sale、Payout、Allowanceは実装済み。
 
 ## 集約
 
@@ -168,10 +168,15 @@ classDiagram
         }
         class Hold {
             HoldId id
-            PlayerId payer
+            Owner payer
             Owner payee
             Money amount
             HoldStatus status
+        }
+        class Allowance {
+            AllowanceId id
+            Money amount
+            Money limit
         }
         class Payout {
             PayoutId id
@@ -219,8 +224,9 @@ classDiagram
 | Display | `0 ≤ remaining ≤ quantity`。加工品だけで、販売価格は1以上かつ基準価格以下。1つの棚に進行中の陳列は1つ。並べた日には売れない |
 | Sale | 1つの陳列で、同じゲーム内の日付に1件だけ。数は1日あたり5個まで。出庫してから代金を受け取る |
 | Account | `0 ≤ held ≤ balance`。運営の口座だけは負の残高を認める。全口座の残高の合計は0 |
-| Hold | 支払先と金額は後から変えない。支払いと解除は、確保中のものにどちらか1回だけ |
+| Hold | 支払えるのはプレイヤーと住民、受け取れるのはプレイヤーと運営だけ。支払先と金額は後から変えない。支払いと解除は、確保中のものにどちらか1回だけ |
 | Payout | 金額は1以上。同じIDの支払いは1回だけ |
+| Allowance | 発行後の住民の残高は、発行の前から超えていない限り上限を超えない。同じIDの発行は1回だけ |
 | LedgerEntry | 金額は1以上。作成後に変更しない。移動元と移動先は異なる口座 |
 
 同時更新では、集約の版による楽観的ロックか行ロックを使い、数量と残高にはCHECK制約も付ける。
@@ -375,4 +381,5 @@ stateDiagram-v2
 |---|---|---|
 | `farm.field_updated` | Farm | 畑の作成、成長の開始、収穫のたびに、Townが畑の様子を更新する |
 | `production.workshop_updated` | Production | 加工場が使えるようになった時と、製造の開始、完了のたびに、Townが加工場の様子を更新する |
+| `wallet.allowance_completed` | Wallet | 住民の口座へ発行した。受信するPopulationは次の段階で作る |
 | `shop.shop_updated` | Shop | 店舗が使えるようになった時と、陳列の開始、終了、販売のたびに、Townが店舗の様子を更新する |

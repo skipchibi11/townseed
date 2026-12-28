@@ -24,24 +24,27 @@ const StarterFunds Money = 1000
 type OwnerKind string
 
 const (
-	OwnerOperator OwnerKind = "operator"
-	OwnerPlayer   OwnerKind = "player"
+	OwnerOperator  OwnerKind = "operator"
+	OwnerPlayer    OwnerKind = "player"
+	OwnerResidents OwnerKind = "residents"
 )
 
-// Owner は口座の持ち主。運営ならPlayerIDは空になる。
+// Owner は口座の持ち主。プレイヤーでなければPlayerIDは空になる。
 type Owner struct {
 	Kind     OwnerKind
 	PlayerID PlayerID
 }
 
-// Operator は運営の口座の持ち主。
-var Operator = Owner{Kind: OwnerOperator}
+var (
+	// Operator は運営の口座の持ち主。
+	Operator = Owner{Kind: OwnerOperator}
+	// Residents は住民の口座の持ち主。街全体で1つの口座を使う。
+	Residents = Owner{Kind: OwnerResidents}
+)
 
 func PlayerOwner(id PlayerID) Owner { return Owner{OwnerPlayer, id} }
 
-func (o Owner) valid() bool {
-	return o == Operator || (o.Kind == OwnerPlayer && o.PlayerID != "")
-}
+func (o Owner) isPlayer() bool { return o.Kind == OwnerPlayer && o.PlayerID != "" }
 
 // Account は通貨の口座。Heldは残高のうち確保中の金額。
 type Account struct {

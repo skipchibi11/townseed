@@ -44,18 +44,22 @@ type Tx interface {
 	// FindPayout は、支払いがなければfalseを返す。
 	FindPayout(ctx context.Context, id domain.PayoutID) (domain.Payout, bool, error)
 	AddPayout(ctx context.Context, payout domain.Payout) error
+	// FindAllowance は、発行と、実際に発行した金額を返す。なければfalseを返す。
+	FindAllowance(ctx context.Context, id domain.AllowanceID) (domain.Allowance, domain.Money, bool, error)
+	AddAllowance(ctx context.Context, allowance domain.Allowance, issued domain.Money) error
 	AppendEvent(ctx context.Context, event Event) error
 }
 
-// LedgerEntry は台帳の1行。HoldIDとPayoutIDは、それによらない移動なら空になる。
+// LedgerEntry は台帳の1行。HoldID、PayoutID、AllowanceIDは、それによらない移動なら空になる。
 type LedgerEntry struct {
-	From, To   int64
-	Amount     domain.Money
-	Reason     string
-	HoldID     domain.HoldID
-	PayoutID   domain.PayoutID
-	EventID    string
-	OccurredAt time.Time
+	From, To    int64
+	Amount      domain.Money
+	Reason      string
+	HoldID      domain.HoldID
+	PayoutID    domain.PayoutID
+	AllowanceID domain.AllowanceID
+	EventID     string
+	OccurredAt  time.Time
 }
 
 // Transaction は、あるプレイヤーから見た通貨の移動。Amountは受け取りなら正、支払いなら負。
@@ -91,15 +95,17 @@ type registeredData struct {
 	PlayerID domain.PlayerID `json:"playerId"`
 }
 
-type payeeData struct {
+// ownerData は、口座の持ち主。プレイヤーでなければPlayerIDは空になる。
+type ownerData struct {
 	Kind     domain.OwnerKind `json:"kind"`
 	PlayerID domain.PlayerID  `json:"playerId,omitempty"`
 }
 
 type holdRequestedData struct {
 	HoldID  domain.HoldID   `json:"holdId"`
-	PayerID domain.PlayerID `json:"payerId"`
-	Payee   payeeData       `json:"payee"`
+	PayerID domain.PlayerID `json:"payerId,omitempty"`
+	Payer   *ownerData      `json:"payer,omitempty"` // プレイヤー以外が支払うときだけ、PayerIDの代わりに使う
+	Payee   ownerData       `json:"payee"`
 	Amount  domain.Money    `json:"amount"`
 	Purpose string          `json:"purpose"`
 }
@@ -135,6 +141,10 @@ func (s *Service) HandleEvent(ctx context.Context, event InboundEvent) error {
 	case "wallet.payout_requested.v1":
 		return handle(ctx, s, event, func(tx Tx, data payoutRequestedData) error {
 			return s.payOut(ctx, tx, event, data)
+		})
+	case "wallet.allowance_requested.v1":
+		return handle(ctx, s, event, func(tx Tx, data allowanceRequestedData) error {
+			return s.issueAllowance(ctx, tx, event, data)
 		})
 	}
 	return nil
@@ -174,9 +184,16 @@ func (s *Service) openAccount(ctx context.Context, tx Tx, event InboundEvent, pl
 }
 
 func (s *Service) placeHold(ctx context.Context, tx Tx, data holdRequestedData) error {
+	payer := domain.PlayerOwner(data.PayerID)
+	if data.Payer != nil {
+		if data.PayerID != "" || data.Payer.Kind == domain.OwnerPlayer {
+			return domain.ErrInvalidHold
+		}
+		payer = domain.Owner{Kind: data.Payer.Kind, PlayerID: data.Payer.PlayerID}
+	}
 	hold, err := domain.NewHold(domain.HoldTerms{
 		ID:      data.HoldID,
-		Payer:   data.PayerID,
+		Payer:   payer,
 		Payee:   domain.Owner{Kind: data.Payee.Kind, PlayerID: data.Payee.PlayerID},
 		Amount:  data.Amount,
 		Purpose: data.Purpose,
@@ -196,7 +213,6 @@ func (s *Service) placeHold(ctx context.Context, tx Tx, data holdRequestedData) 
 		return s.announcePlacement(ctx, tx, existing)
 	}
 
-	payer := domain.PlayerOwner(hold.Payer)
 	accounts, err := tx.LockAccounts(ctx, payer, hold.Payee)
 	if err != nil {
 		return err
@@ -235,7 +251,7 @@ func (s *Service) settle(ctx context.Context, tx Tx, event InboundEvent, id doma
 		return err
 	}
 	if changed {
-		payer, payee, err := lockPair(ctx, tx, domain.PlayerOwner(hold.Payer), hold.Payee)
+		payer, payee, err := lockPair(ctx, tx, hold.Payer, hold.Payee)
 		if err != nil {
 			return err
 		}
@@ -257,12 +273,11 @@ func (s *Service) release(ctx context.Context, tx Tx, id domain.HoldID) error {
 		return err
 	}
 	if changed {
-		owner := domain.PlayerOwner(hold.Payer)
-		accounts, err := tx.LockAccounts(ctx, owner)
+		accounts, err := tx.LockAccounts(ctx, hold.Payer)
 		if err != nil {
 			return err
 		}
-		payer := accounts[owner]
+		payer := accounts[hold.Payer]
 		if payer == nil {
 			return ErrAccountNotFound
 		}

@@ -1,0 +1,67 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "wallet.allowance_completed.v1",
+  "description": "住民の口座への発行を終えた。上限に達していれば、発行額は0になる",
+  "type": "object",
+  "required": [
+    "eventId",
+    "eventType",
+    "occurredAt",
+    "aggregateId",
+    "correlationId",
+    "data"
+  ],
+  "properties": {
+    "eventId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "eventType": {
+      "const": "wallet.allowance_completed.v1"
+    },
+    "occurredAt": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "aggregateId": {
+      "type": "string"
+    },
+    "correlationId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "data": {
+      "type": "object",
+      "required": [
+        "allowanceId",
+        "issued"
+      ],
+      "properties": {
+        "allowanceId": {
+          "type": "string",
+          "description": "発行ID。依頼元が決める。同じ日の分には同じIDを使う",
+          "format": "uuid"
+        },
+        "issued": {
+          "type": "integer",
+          "format": "int64",
+          "description": "実際に発行した金額",
+          "minimum": 0
+        }
+      }
+    }
+  },
+  "examples": [
+    {
+      "eventId": "0199f6c2-0000-7000-8000-00000000000a",
+      "eventType": "wallet.allowance_completed.v1",
+      "occurredAt": "2026-12-28T13:00:00Z",
+      "aggregateId": "0199f6c2-0000-7000-8000-000000000008",
+      "correlationId": "0199f6c2-0000-7000-8000-00000000000b",
+      "data": {
+        "allowanceId": "0199f6c2-0000-7000-8000-000000000008",
+        "issued": 600
+      }
+    }
+  ]
+}

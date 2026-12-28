@@ -21,6 +21,8 @@ func TestEventContracts(t *testing.T) {
 		"wallet/hold_released":        func() any { return &holdData{} },
 		"wallet/payout_requested":     func() any { return &payoutRequestedData{} },
 		"wallet/payout_completed":     func() any { return &payoutData{} },
+		"wallet/allowance_requested":  func() any { return &allowanceRequestedData{} },
+		"wallet/allowance_completed":  func() any { return &allowanceCompletedData{} },
 	} {
 		t.Run(name, func(t *testing.T) {
 			file, err := os.ReadFile("../../../../contracts/events/" + name + ".v1.schema.json")

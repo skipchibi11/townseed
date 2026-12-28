@@ -48,17 +48,17 @@ func (t transaction) AddPlayerAccount(ctx context.Context, player domain.PlayerI
 }
 
 func (t transaction) LockAccounts(ctx context.Context, owners ...domain.Owner) (map[domain.Owner]*domain.Account, error) {
-	operator, players := false, []string{}
+	kinds, players := []string{}, []string{}
 	for _, owner := range owners {
-		if owner == domain.Operator {
-			operator = true
-		} else {
+		if owner.Kind == domain.OwnerPlayer {
 			players = append(players, string(owner.PlayerID))
+		} else {
+			kinds = append(kinds, string(owner.Kind))
 		}
 	}
 	// 常にIDの順でロックし、互いに支払い合っても待ち合わないようにする
 	rows, err := t.tx.Query(ctx, "SELECT "+accountColumns+` FROM accounts
-		WHERE player_id = ANY($1) OR (kind = 'operator' AND $2) ORDER BY id FOR UPDATE`, players, operator)
+		WHERE player_id = ANY($1) OR (kind <> 'player' AND kind = ANY($2)) ORDER BY id FOR UPDATE`, players, kinds)
 	if err != nil {
 		return nil, err
 	}
@@ -79,17 +79,17 @@ func (t transaction) SaveAccount(ctx context.Context, account domain.Account) er
 }
 
 func (t transaction) AppendEntry(ctx context.Context, entry application.LedgerEntry) error {
-	_, err := t.tx.Exec(ctx, `INSERT INTO ledger_entries (from_account, to_account, amount, reason, hold_id, payout_id, event_id, occurred_at)
-		VALUES ($1, $2, $3, $4, nullif($5, '')::uuid, nullif($6, '')::uuid, $7, $8)`,
-		entry.From, entry.To, entry.Amount, entry.Reason, string(entry.HoldID), string(entry.PayoutID), entry.EventID, entry.OccurredAt)
+	_, err := t.tx.Exec(ctx, `INSERT INTO ledger_entries (from_account, to_account, amount, reason, hold_id, payout_id, allowance_id, event_id, occurred_at)
+		VALUES ($1, $2, $3, $4, nullif($5, '')::uuid, nullif($6, '')::uuid, nullif($7, '')::uuid, $8, $9)`,
+		entry.From, entry.To, entry.Amount, entry.Reason, string(entry.HoldID), string(entry.PayoutID), string(entry.AllowanceID), entry.EventID, entry.OccurredAt)
 	return err
 }
 
 func (t transaction) LockHold(ctx context.Context, id domain.HoldID) (domain.Hold, bool, error) {
 	var h domain.Hold
-	err := t.tx.QueryRow(ctx, `SELECT id::text, payer_id, payee_kind, payee_player_id, amount, purpose, status, reject_reason
+	err := t.tx.QueryRow(ctx, `SELECT id::text, payer_kind, payer_player_id, payee_kind, payee_player_id, amount, purpose, status, reject_reason
 		FROM holds WHERE id = $1 FOR UPDATE`, id).
-		Scan(&h.ID, &h.Payer, &h.Payee.Kind, &h.Payee.PlayerID, &h.Amount, &h.Purpose, &h.Status, &h.RejectReason)
+		Scan(&h.ID, &h.Payer.Kind, &h.Payer.PlayerID, &h.Payee.Kind, &h.Payee.PlayerID, &h.Amount, &h.Purpose, &h.Status, &h.RejectReason)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return h, false, nil
 	}
@@ -97,9 +97,9 @@ func (t transaction) LockHold(ctx context.Context, id domain.HoldID) (domain.Hol
 }
 
 func (t transaction) AddHold(ctx context.Context, h domain.Hold) error {
-	_, err := t.tx.Exec(ctx, `INSERT INTO holds (id, payer_id, payee_kind, payee_player_id, amount, purpose, status, reject_reason)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
-		h.ID, h.Payer, h.Payee.Kind, h.Payee.PlayerID, h.Amount, h.Purpose, h.Status, h.RejectReason)
+	_, err := t.tx.Exec(ctx, `INSERT INTO holds (id, payer_kind, payer_player_id, payee_kind, payee_player_id, amount, purpose, status, reject_reason)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
+		h.ID, h.Payer.Kind, h.Payer.PlayerID, h.Payee.Kind, h.Payee.PlayerID, h.Amount, h.Purpose, h.Status, h.RejectReason)
 	return err
 }
 
@@ -120,5 +120,21 @@ func (t transaction) FindPayout(ctx context.Context, id domain.PayoutID) (domain
 
 func (t transaction) AddPayout(ctx context.Context, p domain.Payout) error {
 	_, err := t.tx.Exec(ctx, "INSERT INTO payouts (id, player_id, amount, purpose) VALUES ($1, $2, $3, $4)", p.ID, p.Payee, p.Amount, p.Purpose)
+	return err
+}
+
+func (t transaction) FindAllowance(ctx context.Context, id domain.AllowanceID) (domain.Allowance, domain.Money, bool, error) {
+	var a domain.Allowance
+	var issued domain.Money
+	err := t.tx.QueryRow(ctx, "SELECT id::text, amount, balance_limit, issued FROM allowances WHERE id = $1", id).
+		Scan(&a.ID, &a.Amount, &a.Limit, &issued)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return a, 0, false, nil
+	}
+	return a, issued, err == nil, err
+}
+
+func (t transaction) AddAllowance(ctx context.Context, a domain.Allowance, issued domain.Money) error {
+	_, err := t.tx.Exec(ctx, "INSERT INTO allowances (id, amount, balance_limit, issued) VALUES ($1, $2, $3, $4)", a.ID, a.Amount, a.Limit, issued)
 	return err
 }

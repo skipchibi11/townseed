@@ -37,6 +37,9 @@ func TestEventContracts(t *testing.T) {
 				t.Fatalf("schema has no examples: %v", err)
 			}
 			for _, example := range schema.Examples {
+				if bytes.Contains(example.Data, []byte(`"payer":`)) {
+					continue // Marketで支払うのはプレイヤーだけ
+				}
 				if bytes.Contains(example.Data, []byte(`"kind": "operator"`)) {
 					continue // Marketが依頼するのはプレイヤーへの支払いだけ
 				}

@@ -75,17 +75,25 @@ func TestSettle(t *testing.T) {
 }
 
 func TestNewHold(t *testing.T) {
-	valid := HoldTerms{"id", "alice", PlayerOwner("bob"), 1, "goods_purchase"}
+	valid := HoldTerms{"id", PlayerOwner("alice"), PlayerOwner("bob"), 1, "goods_purchase"}
+	residents := valid
+	residents.Payer = Residents
+	if _, err := NewHold(residents); err != nil {
+		t.Fatal(err)
+	}
 	if hold, err := NewHold(valid); err != nil || hold.Status != HoldPlaced {
 		t.Fatalf("got %+v, %v", hold, err)
 	}
 	for name, change := range map[string]func(*HoldTerms){
 		"IDがない":     func(h *HoldTerms) { h.ID = "" },
-		"支払う側がない":   func(h *HoldTerms) { h.Payer = "" },
+		"支払う側がない":   func(h *HoldTerms) { h.Payer = Owner{} },
 		"自分への支払い":   func(h *HoldTerms) { h.Payee = PlayerOwner("alice") },
 		"支払先がない":    func(h *HoldTerms) { h.Payee = Owner{} },
 		"支払先のIDがない": func(h *HoldTerms) { h.Payee = PlayerOwner("") },
 		"運営にIDがある":  func(h *HoldTerms) { h.Payee.Kind = OwnerOperator },
+		"運営の支払い":    func(h *HoldTerms) { h.Payer = Operator },
+		"住民にIDがある":  func(h *HoldTerms) { h.Payer.Kind = OwnerResidents },
+		"住民への支払い":   func(h *HoldTerms) { h.Payee = Residents },
 		"金額が0":      func(h *HoldTerms) { h.Amount = 0 },
 		"用途がない":     func(h *HoldTerms) { h.Purpose = "" },
 	} {
@@ -96,6 +104,30 @@ func TestNewHold(t *testing.T) {
 				t.Fatalf("got %v", err)
 			}
 		})
+	}
+}
+
+func TestAllowance(t *testing.T) {
+	for _, tt := range []struct {
+		name                         string
+		amount, limit, balance, want Money
+	}{
+		{"全額", 600, 4200, 0, 600},
+		{"上限ちょうどまで", 600, 4200, 3600, 600},
+		{"上限までの残り", 600, 4200, 3601, 599},
+		{"上限に達している", 600, 4200, 4200, 0},
+		{"人口が減り、上限を超えている", 600, 4200, 5000, 0},
+		{"大きな金額", math.MaxInt64, math.MaxInt64, 1, math.MaxInt64 - 1},
+	} {
+		allowance, err := NewAllowance("id", tt.amount, tt.limit)
+		if got := allowance.Issuable(Account{Owner: Residents, Balance: tt.balance}); err != nil || got != tt.want {
+			t.Errorf("%s: got %d, %v; want %d", tt.name, got, err, tt.want)
+		}
+	}
+	for _, invalid := range []Allowance{{"", 1, 1}, {"id", 0, 1}, {"id", -1, 1}, {"id", 1, 0}} {
+		if _, err := NewAllowance(invalid.ID, invalid.Amount, invalid.Limit); !errors.Is(err, ErrInvalidAllowance) {
+			t.Errorf("%+v is accepted", invalid)
+		}
 	}
 }
 
