@@ -152,6 +152,85 @@ func TestResidentsPayments(t *testing.T) {
 	}
 }
 
+func taxedSale(id, payee string, amount, tax int) application.InboundEvent {
+	return newEvent("wallet.hold_requested.v1",
+		`{"holdId":%q,"payer":{"kind":"residents"},"payee":{"kind":"player","playerId":%q},"amount":%d,"tax":%d,"purpose":"shop_sale"}`, id, payee, amount, tax)
+}
+
+// 売上税は、支払いと同時に1回だけ店主から運営へ移り、代金とは別に履歴に残る。
+func TestSalesTax(t *testing.T) {
+	w := newWallet(t, "alice", "bob")
+	w.send(allowance(uuid.New().String(), 700, 700))
+	operator := func() int { return count(t, w.pool, "SELECT balance FROM accounts WHERE kind = 'operator'") }
+	before := operator()
+
+	id := uuid.New().String()
+	w.send(taxedSale(id, "alice", 95, 9))
+	w.expectAccount("alice", 1000, 0)
+	if got := operator(); got != before {
+		t.Fatalf("operator before the payment = %d, want %d", got, before)
+	}
+	// 重複配信でも、別のイベントとしての再送でも、税は1回だけ
+	event := settle(id)
+	w.sendAll(event, event, settle(id), settle(id))
+	w.expectAccount("alice", 1086, 0)
+	w.expectResidents(605, 0)
+	if got := operator(); got != before+9 {
+		t.Fatalf("operator = %d, want %d", got, before+9)
+	}
+	_, body := call(t, w.handler, "alice", "GET", "/v1/account/transactions", "")
+	history := body["transactions"].([]any)
+	if len(history) != 3 {
+		t.Fatalf("transactions = %v", history)
+	}
+	for i, want := range []struct {
+		amount float64
+		reason string
+	}{{-9, "sales_tax"}, {95, "shop_sale"}} {
+		if got := history[i].(map[string]any); got["amount"] != want.amount || got["reason"] != want.reason {
+			t.Errorf("transaction %d = %v, want %v", i, got, want)
+		}
+	}
+
+	// 解除した確保からは回収しない
+	released := uuid.New().String()
+	w.send(taxedSale(released, "alice", 50, 5), release(released))
+	w.expectAccount("alice", 1086, 0)
+
+	// 同時の支払い、店主自身の支払い、運営からの発行が重なっても、待ち合わずに合計が合う
+	var requests, payments []application.InboundEvent
+	for i := range 20 {
+		id := uuid.New().String()
+		requests = append(requests, taxedSale(id, []string{"alice", "bob"}[i%2], 20, 2))
+		payments = append(payments, settle(id))
+	}
+	for range 5 {
+		id := uuid.New().String()
+		requests = append(requests, hold(id, "alice", "", 1))
+		payments = append(payments, settle(id), allowance(uuid.New().String(), 1, 10_000))
+	}
+	w.sendAll(requests...)
+	w.sendAll(payments...)
+	w.expectAccount("alice", 1086+10*18-5, 0)
+	w.expectAccount("bob", 1000+10*18, 0)
+	w.expectResidents(605-400+5, 0)
+	if got := operator(); got != before+9+40+5-5 {
+		t.Fatalf("operator = %d, want %d", got, before+9+40)
+	}
+
+	if err := w.service.HandleEvent(t.Context(), taxedSale(id, "alice", 95, 8)); err == nil {
+		t.Error("resend with a different tax is accepted")
+	}
+	for name, event := range map[string]application.InboundEvent{
+		"負の税":    taxedSale(uuid.New().String(), "alice", 10, -1),
+		"代金と同じ税": taxedSale(uuid.New().String(), "alice", 10, 10),
+	} {
+		if err := w.service.HandleEvent(t.Context(), event); !errors.Is(err, domain.ErrInvalidHold) {
+			t.Errorf("%s: got %v", name, err)
+		}
+	}
+}
+
 // 住民と名乗るプレイヤーがいても、住民の口座とは混ざらない。
 func TestPlayerNamedResidents(t *testing.T) {
 	w := newWallet(t, "residents", "alice")

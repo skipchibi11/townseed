@@ -32,11 +32,12 @@ paths:
             application/json:
               schema:
                 type: object
-                required: [gameTime, price, shelves, shops]
+                required: [gameTime, price, shelves, salesTaxPercent, shops]
                 properties:
                   gameTime: { $ref: "#/components/schemas/GameTime" }
                   price: { type: integer, format: int64, minimum: 1, description: 今、新しく設置するときの価格（シード） }
                   shelves: { type: integer, format: int64, minimum: 1, description: 1つの店舗にある棚の数 }
+                  salesTaxPercent: { type: integer, format: int64, minimum: 0, maximum: 99, description: 売り上げから運営が受け取る売上税の割合（%）。販売ごとに計算し、端数は切り捨てる }
                   shops: { type: array, items: { $ref: "#/components/schemas/Shop" } }
         # unauthenticated
         "401": { $ref: "#/components/responses/Error" }

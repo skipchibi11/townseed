@@ -87,9 +87,9 @@ func (t transaction) AppendEntry(ctx context.Context, entry application.LedgerEn
 
 func (t transaction) LockHold(ctx context.Context, id domain.HoldID) (domain.Hold, bool, error) {
 	var h domain.Hold
-	err := t.tx.QueryRow(ctx, `SELECT id::text, payer_kind, payer_player_id, payee_kind, payee_player_id, amount, purpose, status, reject_reason
+	err := t.tx.QueryRow(ctx, `SELECT id::text, payer_kind, payer_player_id, payee_kind, payee_player_id, amount, tax, purpose, status, reject_reason
 		FROM holds WHERE id = $1 FOR UPDATE`, id).
-		Scan(&h.ID, &h.Payer.Kind, &h.Payer.PlayerID, &h.Payee.Kind, &h.Payee.PlayerID, &h.Amount, &h.Purpose, &h.Status, &h.RejectReason)
+		Scan(&h.ID, &h.Payer.Kind, &h.Payer.PlayerID, &h.Payee.Kind, &h.Payee.PlayerID, &h.Amount, &h.Tax, &h.Purpose, &h.Status, &h.RejectReason)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return h, false, nil
 	}
@@ -97,9 +97,9 @@ func (t transaction) LockHold(ctx context.Context, id domain.HoldID) (domain.Hol
 }
 
 func (t transaction) AddHold(ctx context.Context, h domain.Hold) error {
-	_, err := t.tx.Exec(ctx, `INSERT INTO holds (id, payer_kind, payer_player_id, payee_kind, payee_player_id, amount, purpose, status, reject_reason)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
-		h.ID, h.Payer.Kind, h.Payer.PlayerID, h.Payee.Kind, h.Payee.PlayerID, h.Amount, h.Purpose, h.Status, h.RejectReason)
+	_, err := t.tx.Exec(ctx, `INSERT INTO holds (id, payer_kind, payer_player_id, payee_kind, payee_player_id, amount, tax, purpose, status, reject_reason)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)`,
+		h.ID, h.Payer.Kind, h.Payer.PlayerID, h.Payee.Kind, h.Payee.PlayerID, h.Amount, h.Tax, h.Purpose, h.Status, h.RejectReason)
 	return err
 }
 

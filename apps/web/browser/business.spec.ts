@@ -36,11 +36,11 @@ test("商工業地を買い、小麦からパンを作り、店舗で売る", as
   await page.getByLabel(/^並べる数/).fill("2");
   await button("並べる").click();
   await expect(page.getByText("空いています。パン2個が完売しました")).toBeVisible();
-  await expect(page.getByText("残高 180シード")).toBeVisible();
+  await expect(page.getByText("残高 172シード")).toBeVisible(); // 80シードの売り上げから、10%の売上税を引いた額
 
   await button("取引履歴").click();
-  for (const name of ["区画の購入", "加工場の設置", "店舗の設置", "店舗の売り上げ"]) {
-    await expect(page.getByRole("listitem").filter({ hasText: name })).toBeVisible();
+  for (const name of ["区画の購入", "加工場の設置", "店舗の設置", "店舗の売り上げ", "売上税"]) {
+    await expect(page.getByRole("listitem").filter({ hasText: name }).first()).toBeVisible(); // 1個ずつ売れると、売り上げと税は2件になる
   }
 
   await page.setViewportSize({ width: 390, height: 844 });

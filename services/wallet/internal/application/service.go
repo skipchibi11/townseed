@@ -111,6 +111,7 @@ type holdRequestedData struct {
 	Payer   *ownerData      `json:"payer,omitempty"` // プレイヤー以外が支払うときだけ、PayerIDの代わりに使う
 	Payee   ownerData       `json:"payee"`
 	Amount  domain.Money    `json:"amount"`
+	Tax     domain.Money    `json:"tax,omitempty"`
 	Purpose string          `json:"purpose"`
 }
 
@@ -200,6 +201,7 @@ func (s *Service) placeHold(ctx context.Context, tx Tx, data holdRequestedData) 
 		Payer:   payer,
 		Payee:   domain.Owner{Kind: data.Payee.Kind, PlayerID: data.Payee.PlayerID},
 		Amount:  data.Amount,
+		Tax:     data.Tax,
 		Purpose: data.Purpose,
 	})
 	if err != nil {
@@ -255,10 +257,15 @@ func (s *Service) settle(ctx context.Context, tx Tx, event InboundEvent, id doma
 		return err
 	}
 	if changed {
-		payer, payee, err := lockPair(ctx, tx, hold.Payer, hold.Payee)
+		owners := []domain.Owner{hold.Payer, hold.Payee}
+		if hold.Tax > 0 {
+			owners = append(owners, domain.Operator)
+		}
+		accounts, err := lockAll(ctx, tx, owners...)
 		if err != nil {
 			return err
 		}
+		payer, payee := accounts[hold.Payer], accounts[hold.Payee]
 		if err := domain.Settle(payer, payee, hold.Amount); err != nil {
 			return err
 		}
@@ -266,6 +273,17 @@ func (s *Service) settle(ctx context.Context, tx Tx, event InboundEvent, id doma
 			Amount: hold.Amount, Reason: hold.Purpose, HoldID: hold.ID, EventID: event.ID,
 		}); err != nil {
 			return err
+		}
+		if hold.Tax > 0 {
+			operator := accounts[domain.Operator]
+			if err := domain.Collect(payee, operator, hold.Tax); err != nil {
+				return err
+			}
+			if err := s.saveTransfer(ctx, tx, payee, operator, LedgerEntry{
+				Amount: hold.Tax, Reason: domain.SalesTaxReason, HoldID: hold.ID, EventID: event.ID,
+			}); err != nil {
+				return err
+			}
 		}
 	}
 	return s.announce(ctx, tx, "wallet.hold_settled.v1", hold.ID, holdData{hold.ID})
@@ -315,15 +333,21 @@ func finishHold(ctx context.Context, tx Tx, id domain.HoldID, status domain.Hold
 	return hold, changed, err
 }
 
-func lockPair(ctx context.Context, tx Tx, first, second domain.Owner) (*domain.Account, *domain.Account, error) {
-	accounts, err := tx.LockAccounts(ctx, first, second)
+// lockAll は、互いに異なる持ち主の口座をすべてロックする。1つでもなければErrAccountNotFoundを返す。
+func lockAll(ctx context.Context, tx Tx, owners ...domain.Owner) (map[domain.Owner]*domain.Account, error) {
+	accounts, err := tx.LockAccounts(ctx, owners...)
 	if err != nil {
-		return nil, nil, err
+		return nil, err
 	}
-	if len(accounts) != 2 {
-		return nil, nil, ErrAccountNotFound
+	if len(accounts) != len(owners) {
+		return nil, ErrAccountNotFound
 	}
-	return accounts[first], accounts[second], nil
+	return accounts, nil
+}
+
+func lockPair(ctx context.Context, tx Tx, first, second domain.Owner) (*domain.Account, *domain.Account, error) {
+	accounts, err := lockAll(ctx, tx, first, second)
+	return accounts[first], accounts[second], err
 }
 
 // saveTransfer は、2つの口座の残高と台帳を同時に保存する。

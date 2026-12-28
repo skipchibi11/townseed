@@ -2,7 +2,7 @@
 
 矢印は情報の流れ（上流から下流）を表す。「将来像」の関係は見通しであり、着手時に見直す。
 
-## 現在（Phase 5の街の拡張まで）
+## 現在（Phase 5の売上税まで）
 
 ```mermaid
 flowchart LR
@@ -23,7 +23,7 @@ flowchart LR
     Production <-->|"設置代の支払い"| Wallet
     Production <-->|"材料の出庫、完成品の入庫"| Inventory
     Land -->|land.parcel_owner_changed| Shop
-    Shop <-->|"設置代の支払い、売り上げ"| Wallet
+    Shop <-->|"設置代の支払い、売り上げと売上税"| Wallet
     Shop <-->|"加工品の引当、出庫"| Inventory
     Farm -->|"畑の様子"| Town
     Production -->|"加工場の様子"| Town

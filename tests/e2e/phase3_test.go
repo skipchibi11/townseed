@@ -152,7 +152,7 @@ func TestProduction(t *testing.T) {
 
 	sold := placeDisplay(t, token, installShop(t, token, parcel), 1, "bread", 40, 2)
 	within(t, recovery, "bread sold to residents", func() bool { return display(t, token, sold)["status"] == "sold_out" })
-	within(t, recovery, "proceeds received", func() bool { return account(t, token)["balance"] == 180.0 })
+	within(t, recovery, "proceeds received", func() bool { return account(t, token)["balance"] == 172.0 }) // 80シードの売り上げから、10%の売上税を引いた額
 	if n := stocks(t, token)["bread"]; n != 1 {
 		t.Fatalf("bread = %v, want 1", n)
 	}
@@ -200,20 +200,23 @@ func TestShop(t *testing.T) {
 
 	remaining := display(t, token, expensive)["remaining"].(float64)
 	revenue := 6*10 + (1000-remaining)*40
-	within(t, recovery, "proceeds match the sales", func() bool { return account(t, token)["balance"] == 300+revenue })
+	tax := salesTax(t, name)
+	within(t, recovery, "proceeds match the sales", func() bool { return account(t, token)["balance"] == 300+revenue-tax })
 	// 二重に売れる場合に備え、次の日が過ぎるのを待ってから確認する
 	time.Sleep(2 * time.Second)
-	if a, n := account(t, token), stocks(t, token)["bread"]; a["balance"] != 300+revenue || n != remaining {
-		t.Fatalf("account = %v, bread = %v; want balance %v, bread %v", a, n, 300+revenue, remaining)
+	if a, n := account(t, token), stocks(t, token)["bread"]; a["balance"] != 300+revenue-tax || n != remaining {
+		t.Fatalf("account = %v, bread = %v; want balance %v, bread %v", a, n, 300+revenue-tax, remaining)
 	}
-	var recorded float64
+	var recorded, taxed float64
 	for _, transaction := range expect(t, 200, token, "GET", wallet+"/v1/account/transactions", nil)["transactions"].([]any) {
 		if transaction := transaction.(object); transaction["reason"] == "shop_sale" {
 			recorded += transaction["amount"].(float64)
+		} else if transaction["reason"] == "sales_tax" {
+			taxed -= transaction["amount"].(float64)
 		}
 	}
-	if recorded != revenue {
-		t.Fatalf("ledger shows %v, want %v", recorded, revenue)
+	if recorded != revenue || taxed != tax || tax == 0 {
+		t.Fatalf("ledger shows %v and tax %v, want %v and %v", recorded, taxed, revenue, tax)
 	}
 }
 
@@ -396,11 +399,12 @@ func TestFacilityRecovery(t *testing.T) {
 	within(t, recovery, "display withdrawn", func() bool { return display(t, baker, shown)["status"] == "withdrawn" })
 	remaining := display(t, baker, shown)["remaining"].(float64)
 	revenue := (bread - remaining) * 40
-	within(t, recovery, "proceeds received", func() bool { return account(t, baker)["balance"] == 100+revenue })
+	tax := salesTax(t, names[1])
+	within(t, recovery, "proceeds received", func() bool { return account(t, baker)["balance"] == 100+revenue-tax })
 
 	// 再送が二重に処理される場合に備え、届くはずの時間を待ってから確認する
 	time.Sleep(time.Second)
-	if a, b := account(t, miller), account(t, baker); a["balance"] != 300.0 || b["balance"] != 100+revenue || a["held"] != 0.0 || b["held"] != 0.0 {
+	if a, b := account(t, miller), account(t, baker); a["balance"] != 300.0 || b["balance"] != 100+revenue-tax || a["held"] != 0.0 || b["held"] != 0.0 {
 		t.Fatalf("after recovery: miller %v, baker %v", a, b)
 	}
 	if got := stocks(t, miller); got["wheat"] != 0 || got["flour"] != 9 {

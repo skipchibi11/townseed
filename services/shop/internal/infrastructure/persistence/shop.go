@@ -16,7 +16,7 @@ const (
 	displayColumns = "id::text, shop_id::text, player_id, shelf, item_id, unit_price, quantity, remaining, status, reject_reason"
 	selectShop     = "SELECT " + shopColumns + " FROM shops s JOIN parcels p ON p.id = s.parcel_id "
 	selectDisplay  = "SELECT " + displayColumns + " FROM displays "
-	selectSale     = "SELECT id::text, purchase_id::text, display_id::text, player_id, quantity, total, date, status FROM sales "
+	selectSale     = "SELECT id::text, purchase_id::text, display_id::text, player_id, quantity, total, tax, date, status FROM sales "
 )
 
 func many[T any](rows pgx.Rows, err error) ([]T, error) {
@@ -223,8 +223,8 @@ func (t transaction) LockStalledSales(ctx context.Context, before time.Time, lim
 }
 
 func (t transaction) AddSale(ctx context.Context, s domain.Sale, requestedAt time.Time) error {
-	_, err := t.tx.Exec(ctx, `INSERT INTO sales (id, purchase_id, display_id, player_id, quantity, total, date, status, requested_at)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`, s.ID, s.Purchase, s.Display, s.Player, s.Quantity, s.Total, s.Date, s.Status, requestedAt)
+	_, err := t.tx.Exec(ctx, `INSERT INTO sales (id, purchase_id, display_id, player_id, quantity, total, tax, date, status, requested_at)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)`, s.ID, s.Purchase, s.Display, s.Player, s.Quantity, s.Total, s.Tax, s.Date, s.Status, requestedAt)
 	return err
 }
 

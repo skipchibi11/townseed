@@ -64,7 +64,7 @@ func TestSell(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			d := Display{ID: "d", Player: "alice", UnitPrice: 40, Quantity: tt.remaining, Remaining: tt.remaining, Status: DisplayOpen}
 			sale, err := d.Sell("s", "p", tt.wanted, 10)
-			want := Sale{ID: "s", Purchase: "p", Display: "d", Player: "alice", Quantity: tt.sold, Total: Money(40 * tt.sold), Date: 10, Status: SaleHolding}
+			want := Sale{ID: "s", Purchase: "p", Display: "d", Player: "alice", Quantity: tt.sold, Total: Money(40 * tt.sold), Tax: Money(4 * tt.sold), Date: 10, Status: SaleHolding}
 			if err != nil || sale != want || d.Remaining != tt.remaining-tt.sold {
 				t.Fatalf("got %+v, %+v, %v", sale, d, err)
 			}
@@ -79,6 +79,14 @@ func TestSell(t *testing.T) {
 	for name, d := range map[string]Display{"売り切れ": {Quantity: 5, Status: DisplayOpen}, "取り下げ中": {Quantity: 5, Remaining: 5, Status: DisplayWithdrawing}} {
 		if _, err := d.Sell("s", "p", 1, 10); !errors.Is(err, ErrDisplayNotOpen) {
 			t.Errorf("%s: %v", name, err)
+		}
+	}
+}
+
+func TestSalesTax(t *testing.T) {
+	for total, want := range map[Money]Money{1: 0, 9: 0, 10: 1, 19: 1, 95: 9, 100: 10, 199: 19, 1234: 123, math.MaxInt64: math.MaxInt64 / 10} {
+		if got := salesTax(total); got != want {
+			t.Errorf("tax on %d = %d, want %d", total, got, want)
 		}
 	}
 }

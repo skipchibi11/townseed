@@ -44,6 +44,32 @@ func TestIssue(t *testing.T) {
 	}
 }
 
+func TestCollect(t *testing.T) {
+	for _, tt := range []struct {
+		name     string
+		from, to Owner
+		amount   Money
+		err      error
+	}{
+		{"使える金額をすべて回収", PlayerOwner("alice"), Operator, 70, nil},
+		{"確保中の金額は回収できない", PlayerOwner("alice"), Operator, 71, ErrInsufficientFunds},
+		{"0の回収", PlayerOwner("alice"), Operator, 0, ErrInvalidAmount},
+		{"負の回収", PlayerOwner("alice"), Operator, -1, ErrInvalidAmount},
+		{"運営以外への回収", PlayerOwner("alice"), PlayerOwner("bob"), 1, ErrInvalidTransfer},
+		{"運営からの回収", Operator, Operator, 1, ErrInvalidTransfer},
+	} {
+		from, to := Account{Owner: tt.from, Balance: 100, Held: 30}, Account{Owner: tt.to, Balance: -5}
+		wantFrom, wantTo := from, to
+		if tt.err == nil {
+			wantFrom.Balance -= tt.amount
+			wantTo.Balance += tt.amount
+		}
+		if err := Collect(&from, &to, tt.amount); !errors.Is(err, tt.err) || from != wantFrom || to != wantTo {
+			t.Errorf("%s: got %+v, %+v, %v", tt.name, from, to, err)
+		}
+	}
+}
+
 func TestSettle(t *testing.T) {
 	tests := []struct {
 		name         string
@@ -75,7 +101,7 @@ func TestSettle(t *testing.T) {
 }
 
 func TestNewHold(t *testing.T) {
-	valid := HoldTerms{"id", PlayerOwner("alice"), PlayerOwner("bob"), 1, "goods_purchase"}
+	valid := HoldTerms{"id", PlayerOwner("alice"), PlayerOwner("bob"), 10, 9, "goods_purchase"}
 	residents := valid
 	residents.Payer = Residents
 	if _, err := NewHold(residents); err != nil {
@@ -95,6 +121,10 @@ func TestNewHold(t *testing.T) {
 		"住民にIDがある":  func(h *HoldTerms) { h.Payer.Kind = OwnerResidents },
 		"住民への支払い":   func(h *HoldTerms) { h.Payee = Residents },
 		"金額が0":      func(h *HoldTerms) { h.Amount = 0 },
+		"税が負":       func(h *HoldTerms) { h.Tax = -1 },
+		"税が全額":      func(h *HoldTerms) { h.Tax = 10 },
+		"運営への支払いの税": func(h *HoldTerms) { h.Payee = Operator },
+		"税と同じ用途":    func(h *HoldTerms) { h.Purpose = SalesTaxReason },
 		"用途がない":     func(h *HoldTerms) { h.Purpose = "" },
 	} {
 		t.Run(name, func(t *testing.T) {

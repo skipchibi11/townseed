@@ -188,7 +188,7 @@ func (s *shops) list(player string) []any {
 	s.Helper()
 	code, body := call(s.T, s.handler, player, "GET", "/v1/shops", "")
 	list, ok := body["shops"].([]any)
-	if code != 200 || !ok || body["price"] != 200.0 || body["shelves"] != 3.0 {
+	if code != 200 || !ok || body["price"] != 200.0 || body["shelves"] != 3.0 || body["salesTaxPercent"] != 10.0 {
 		s.Fatalf("shops = %d %v", code, body)
 	}
 	return list
@@ -280,8 +280,8 @@ func TestShop(t *testing.T) {
 
 	s.expectData("wallet.hold_requested", `{"holdId": "`+shop+`", "payerId": "alice", "payee": {"kind": "operator"}, "amount": 200, "purpose": "shop_installation"}`)
 	s.expectData("inventory.reservation_requested", `{"reservationId": "`+display+`", "ownerId": "alice", "item": "bread", "quantity": 7}`)
-	for id, want := range map[string][2]int{sale: {5, 190}, last: {2, 76}} {
-		s.expectData("wallet.hold_requested", fmt.Sprintf(`{"holdId": %q, "payer": {"kind": "residents"}, "payee": {"kind": "player", "playerId": "alice"}, "amount": %d, "purpose": "shop_sale"}`, id, want[1]))
+	for id, want := range map[string][3]int{sale: {5, 190, 19}, last: {2, 76, 7}} {
+		s.expectData("wallet.hold_requested", fmt.Sprintf(`{"holdId": %q, "payer": {"kind": "residents"}, "payee": {"kind": "player", "playerId": "alice"}, "amount": %d, "tax": %d, "purpose": "shop_sale"}`, id, want[1], want[2]))
 		s.expectData("inventory.reserved_issue_requested", fmt.Sprintf(`{"issueId": %q, "reservationId": %q, "quantity": %d}`, id, display, want[0]))
 		s.expectData("wallet.settlement_requested", fmt.Sprintf(`{"holdId": %q}`, id))
 	}

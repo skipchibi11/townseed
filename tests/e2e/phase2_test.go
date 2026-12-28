@@ -87,8 +87,10 @@ func checkFacilities() error {
 			{"shop", "SELECT id, display_id, quantity FROM sales WHERE status = 'completed' ORDER BY id"},
 			{"inventory", "SELECT id, reservation_id, quantity FROM reserved_issues ORDER BY id"}},
 		"販売と台帳": {
-			{"shop", "SELECT id, player_id, total FROM sales WHERE status = 'completed' ORDER BY id"},
-			{"wallet", `SELECT h.id, h.payee_player_id, e.amount FROM holds h JOIN ledger_entries e ON e.hold_id = h.id
+			{"shop", "SELECT id, player_id, total, total / 10 FROM sales WHERE status = 'completed' ORDER BY id"},
+			{"wallet", `SELECT h.id, h.payee_player_id, e.amount,
+				(SELECT coalesce(sum(amount), 0) FROM ledger_entries WHERE hold_id = h.id AND reason = 'sales_tax')
+				FROM holds h JOIN ledger_entries e ON e.hold_id = h.id AND e.reason = h.purpose
 				WHERE h.payer_kind = 'residents' AND h.status = 'settled' ORDER BY h.id`}},
 		"買い物と販売": {
 			{"shop", "SELECT id, bought FROM purchases WHERE bought IS NOT NULL ORDER BY id"},

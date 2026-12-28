@@ -45,6 +45,7 @@
 
 - 依頼は `<受信側>-commands` トピックへ送り、結果は `<受信側>-events` トピックで受け取る。
 - `aggregateId` とordering keyには、Walletでは `holdId`（運営からの支払いは `payoutId`、住民への発行は `allowanceId`）、Inventoryでは引当に関する依頼に `reservationId`、出庫に `issueId`、入庫に `receiptId`、Shopでは `purchaseId` を使う。
+- `wallet.hold_requested` に `tax` を付けると、支払いと同時に、受け取ったプレイヤーから運営が売上税を回収する（[ADR 0019](../../docs/adr/0019-sales-tax.md)）。
 - 結果が届かないときは、同じIDと同じ内容で依頼を再送する。通貨や在庫は二重に動かず、同じ結果がもう一度届く。
 
 ## 区画の売買の確認

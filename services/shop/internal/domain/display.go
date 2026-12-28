@@ -94,8 +94,9 @@ func (d *Display) Sell(id SaleID, purchase PurchaseID, wanted, today int64) (Sal
 		return Sale{}, ErrDisplayNotOpen
 	}
 	d.Remaining -= quantity
+	total := d.UnitPrice * Money(quantity)
 	return Sale{ID: id, Purchase: purchase, Display: d.ID, Player: d.Player, Quantity: quantity,
-		Total: d.UnitPrice * Money(quantity), Date: today, Status: SaleHolding}, nil
+		Total: total, Tax: salesTax(total), Date: today, Status: SaleHolding}, nil
 }
 
 // Restock は、取り消した販売の商品を棚に戻す。

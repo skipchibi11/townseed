@@ -19,7 +19,15 @@ const (
 	SaleCancelled SaleStatus = "cancelled" // 住民の残高が足りず、売れなかった
 )
 
-// Sale は、1つの棚から住民に売れた商品と、その代金。
+// SalesTaxPercent は、売り上げから運営が受け取る売上税の割合。
+const SalesTaxPercent = 10
+
+// salesTax は、販売の代金にかかる売上税を返す。端数は切り捨てる。桁あふれしないよう、100ごとに分けて計算する。
+func salesTax(total Money) Money {
+	return total/100*SalesTaxPercent + total%100*SalesTaxPercent/100
+}
+
+// Sale は、1つの棚から住民に売れた商品と、その代金。Taxは、代金のうち運営が受け取る売上税。
 type Sale struct {
 	ID       SaleID
 	Purchase PurchaseID
@@ -27,6 +35,7 @@ type Sale struct {
 	Player   PlayerID // 代金を受け取る店主
 	Quantity int64
 	Total    Money
+	Tax      Money
 	Date     int64 // 売れた、ゲーム内の日付
 	Status   SaleStatus
 }

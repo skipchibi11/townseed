@@ -29,6 +29,7 @@ type holdRequestedData struct {
 	Payer   *payerData      `json:"payer,omitempty"`
 	Payee   payeeData       `json:"payee"`
 	Amount  domain.Money    `json:"amount"`
+	Tax     domain.Money    `json:"tax,omitempty"`
 	Purpose string          `json:"purpose"`
 }
 
@@ -388,7 +389,7 @@ func (s *Service) requestForSale(ctx context.Context, tx Tx, sale domain.Sale) e
 	switch sale.Status {
 	case domain.SaleHolding:
 		return s.request(ctx, tx, "wallet.hold_requested.v1", string(sale.ID),
-			holdRequestedData{HoldID: string(sale.ID), Payer: &payerData{"residents"}, Payee: payeeData{"player", sale.Player}, Amount: sale.Total, Purpose: "shop_sale"})
+			holdRequestedData{HoldID: string(sale.ID), Payer: &payerData{"residents"}, Payee: payeeData{"player", sale.Player}, Amount: sale.Total, Tax: sale.Tax, Purpose: "shop_sale"})
 	case domain.SaleIssuing:
 		return s.request(ctx, tx, "inventory.reserved_issue_requested.v1", string(sale.Display),
 			reservedIssueRequestedData{sale.ID, sale.Display, sale.Quantity})

@@ -118,7 +118,7 @@ export type Shop = {
 };
 
 /** 自分の店舗と、店舗の規則。 */
-export type Retail = { price: number; shelves: number; shops: Shop[]; goods: Goods[] };
+export type Retail = { price: number; shelves: number; salesTaxPercent: number; shops: Shop[]; goods: Goods[] };
 
 /** 全員に見える街の様子。所有者、在庫、売り上げは含まない。 */
 /** 道の景観の段階。1が土の小道、2が石畳、3が街灯と花壇、4がベンチと噴水。 */
@@ -216,11 +216,11 @@ export function createApi(token: string) {
     startRun: (workshopId: string, recipe: string, batches: number, key: string) =>
       post<Run>(`/production/v1/workshops/${workshopId}/runs`, key, { recipe, batches }),
     async retail(): Promise<Retail> {
-      const [{ price, shelves, shops }, { goods }] = await Promise.all([
+      const [{ price, shelves, salesTaxPercent, shops }, { goods }] = await Promise.all([
         call<Omit<Retail, "goods">>("GET", "/shop/v1/shops"),
         call<{ goods: Goods[] }>("GET", "/shop/v1/goods"),
       ]);
-      return { price, shelves, shops, goods };
+      return { price, shelves, salesTaxPercent, shops, goods };
     },
     installShop: (parcelId: string, key: string) => post<Shop>("/shop/v1/shops", key, { parcelId }),
     placeDisplay: (shopId: string, display: Pick<Display, "shelf" | "item" | "unitPrice" | "quantity">, key: string) =>

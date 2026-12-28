@@ -22,4 +22,5 @@ test("人口に応じて、道の景観が4段階で変わる", async ({ browser
     expect(seen.some((before) => before.equals(art)), name).toBe(false);
     seen.push(art);
   }
+  await page.unrouteAll({ behavior: "ignoreErrors" }); // 途中の通信が残ったまま終わると、テスト全体が止まる
 });

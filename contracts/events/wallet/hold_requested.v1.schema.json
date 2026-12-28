@@ -104,6 +104,12 @@
           "description": "金額（シード）",
           "minimum": 1
         },
+        "tax": {
+          "type": "integer",
+          "format": "int64",
+          "description": "金額のうち、支払いと同時に、受け取ったプレイヤーから運営が回収する売上税。金額より小さい。なければ省く",
+          "minimum": 1
+        },
         "purpose": {
           "type": "string",
           "description": "用途。取引履歴に表示する",
@@ -174,6 +180,7 @@
           "playerId": "bob"
         },
         "amount": 38,
+        "tax": 3,
         "purpose": "shop_sale"
       }
     }

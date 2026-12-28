@@ -86,6 +86,17 @@ func Issue(operator, to *Account, amount Money) error {
 	return transfer(operator, to, amount)
 }
 
+// Collect は、運営の口座へ通貨を回収する。
+func Collect(from, operator *Account, amount Money) error {
+	if operator.Owner != Operator || from.Owner == Operator {
+		return ErrInvalidTransfer
+	}
+	if from.Available() < amount {
+		return ErrInsufficientFunds
+	}
+	return transfer(from, operator, amount)
+}
+
 // Settle は、確保した金額を支払先へ移す。
 func Settle(payer, payee *Account, amount Money) error {
 	if payer.Owner == payee.Owner {

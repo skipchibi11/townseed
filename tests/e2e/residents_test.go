@@ -42,6 +42,20 @@ func holdResidentsFunds(t *testing.T, amount int) (release func()) {
 	}
 }
 
+// salesTax は、プレイヤーの販売にかかる売上税の合計を返す。税は販売ごとに計算し、端数を切り捨てる。
+func salesTax(t *testing.T, name string) float64 {
+	t.Helper()
+	got, err := psql("shop", "SELECT coalesce(sum(total / 10), 0) FROM sales WHERE player_id = 'dev-"+name+"' AND status <> 'cancelled'")
+	if err != nil {
+		t.Fatal(err)
+	}
+	tax, err := strconv.ParseFloat(got, 64)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return tax
+}
+
 // Populationが日ごとに発行を依頼し、住民の口座は7日分（20人×30シード×7日）まで貯まる。
 // 需要の60%が買えると人口が増え、買えなくなると減る。代金は住民の口座から店主へ移る。
 // 住民が使える残高がなければ、棚に商品があっても1つも売れず、人口も増えない。
@@ -147,7 +161,7 @@ func TestPopulation(t *testing.T) {
 		sold += 500 - remaining
 		within(t, recovery, items[i]+" returned", func() bool { return stocks(t, token)[items[i]] == remaining })
 	}
-	within(t, recovery, "sales paid by residents", func() bool { return account(t, token)["balance"] == 300+sold*10 })
+	within(t, recovery, "sales paid by residents", func() bool { return account(t, token)["balance"] == 300+sold*10-salesTax(t, name) })
 	within(t, recovery, "population shrinks without goods", func() bool { count, satisfaction := people(); return count == 20 && satisfaction == 0 })
 	within(t, recovery, "landscape returns to the dirt path", func() bool { return stage() == 1 })
 	within(t, recovery, "allowance refills the account", func() bool {
