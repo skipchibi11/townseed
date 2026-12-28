@@ -13,8 +13,9 @@ function record(name: string, draw: (dots: Dots) => void): string {
   const canvas = {
     fillStyle: "" as unknown,
     fillRect(x: number, y: number, w: number, h: number) {
-      for (const value of [x, y, w, h]) expect(Number.isInteger(value)).toBe(true);
-      expect(x >= 0 && y >= 0 && x + w <= TILE_W && y + h <= ART_H, `${name}: ${x},${y},${w},${h}`).toBe(true);
+      // 描く回数が多く、毎回expectを呼ぶとCIで時間切れになるため、違反したときだけ失敗させる
+      const inside = x >= 0 && y >= 0 && x + w <= TILE_W && y + h <= ART_H;
+      if (!inside || ![x, y, w, h].every(Number.isInteger)) expect.fail(`${name}: ${x},${y},${w},${h}`);
       for (let i = 0; i < w; i++) for (let j = 0; j < h; j++) dots.set(`${x + i},${y + j}`, this.fillStyle);
     },
   };
