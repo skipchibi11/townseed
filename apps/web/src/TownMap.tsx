@@ -1,5 +1,5 @@
 import { useEffect, useRef } from "react";
-import type { CropId } from "./api";
+import type { CropId, Stage } from "./api";
 import type { Facilities, TileLook } from "./game";
 import type { MapShop } from "./residents";
 import type { TownScene } from "./TownScene";
@@ -7,15 +7,15 @@ import type { TownScene } from "./TownScene";
 /** mineは、自分の区画か。 */
 export type Tile = { id: string; x: number; y: number; look: TileLook; mine?: boolean; crop?: CropId; facilities?: Facilities };
 
-/** walkersは、道を歩く住民の数。 */
-type Props = { tiles: Tile[]; shops: MapShop[]; walkers: number; selected: string | null; onSelect: (id: string) => void };
+/** walkersは、道を歩く住民の数。stageは、道の景観の段階。取得できない間はundefined。 */
+type Props = { tiles: Tile[]; shops: MapShop[]; walkers: number; stage: Stage | undefined; selected: string | null; onSelect: (id: string) => void };
 
 /** ReactとPhaserの橋渡し。表示内容はpropsだけで決まる。 */
-export function TownMap({ tiles, shops, walkers, selected, onSelect }: Props) {
+export function TownMap({ tiles, shops, walkers, stage, selected, onSelect }: Props) {
   const container = useRef<HTMLDivElement>(null);
   const scene = useRef<TownScene | null>(null);
-  const current = useRef({ tiles, shops, walkers, selected, onSelect });
-  current.current = { tiles, shops, walkers, selected, onSelect };
+  const current = useRef({ tiles, shops, walkers, stage, selected, onSelect });
+  current.current = { tiles, shops, walkers, stage, selected, onSelect };
 
   useEffect(() => {
     let disposed = false;
@@ -24,7 +24,7 @@ export function TownMap({ tiles, shops, walkers, selected, onSelect }: Props) {
       if (disposed || !container.current) return;
       destroy = startTown(container.current, (id) => current.current.onSelect(id), (ready) => {
         scene.current = ready;
-        ready.show(current.current.tiles, current.current.selected, current.current.shops, current.current.walkers);
+        ready.show(current.current.tiles, current.current.selected, current.current.shops, current.current.walkers, current.current.stage);
       });
     });
     return () => {
@@ -34,7 +34,7 @@ export function TownMap({ tiles, shops, walkers, selected, onSelect }: Props) {
     };
   }, []);
 
-  useEffect(() => scene.current?.show(tiles, selected, shops, walkers), [tiles, selected, shops, walkers]);
+  useEffect(() => scene.current?.show(tiles, selected, shops, walkers, stage), [tiles, selected, shops, walkers, stage]);
 
   return (
     <div className="map">

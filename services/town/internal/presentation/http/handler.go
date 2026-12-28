@@ -8,6 +8,11 @@ import (
 	"github.com/townseed/townseed/services/town/internal/application"
 )
 
+type landscapeBody struct {
+	Stage  int    `json:"stage"`
+	NextAt *int64 `json:"nextAt"`
+}
+
 type fieldBody struct {
 	ParcelID  string  `json:"parcelId"`
 	Crop      *string `json:"crop"`
@@ -36,7 +41,12 @@ func NewHandler(service *application.Service, database Pinger, authenticate Auth
 			writeInternalError(w, r, logger, err)
 			return
 		}
+		landscape := landscapeBody{Stage: scenery.Landscape().Stage}
+		if next := scenery.Landscape().NextAt; next > 0 {
+			landscape.NextAt = &next
+		}
 		writeJSON(w, http.StatusOK, map[string]any{
+			"landscape": landscape,
 			"fields": convert(scenery.Fields, func(f application.Field) fieldBody {
 				return fieldBody{f.Parcel, f.Crop, f.StartedAt, f.MaturesAt}
 			}),

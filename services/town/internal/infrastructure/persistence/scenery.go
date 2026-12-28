@@ -31,7 +31,17 @@ func (s *Store) SaveShop(ctx context.Context, shop application.Shop) error {
 	return err
 }
 
+func (s *Store) SavePopulation(ctx context.Context, p application.Population) error {
+	_, err := s.pool.Exec(ctx, `INSERT INTO population (population, version) VALUES ($1, $2)
+		ON CONFLICT (single) DO UPDATE SET population = excluded.population, version = excluded.version
+		WHERE population.version < excluded.version`, p.Population, p.Version)
+	return err
+}
+
 func (s *Store) Scenery(ctx context.Context) (scenery application.Scenery, err error) {
+	if err = s.pool.QueryRow(ctx, "SELECT coalesce(max(population), 0) FROM population").Scan(&scenery.Population); err != nil {
+		return scenery, err
+	}
 	if scenery.Fields, err = list[application.Field](ctx, s, "SELECT parcel_id::text, crop, started_at, matures_at, version FROM fields ORDER BY parcel_id"); err != nil {
 		return scenery, err
 	}

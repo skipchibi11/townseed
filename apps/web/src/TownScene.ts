@@ -1,11 +1,12 @@
 import * as Phaser from "phaser";
+import type { Stage } from "./api";
 import type { TileLook } from "./game";
 import type { Tile } from "./TownMap";
 import { lookCount, paintResident, type Pose, RESIDENT_H, RESIDENT_W } from "./residentArt";
 import { type MapShop, type Resident, Residents } from "./residents";
 import { type Point, roadTiles, toView } from "./streets";
 import {
-  ART_H, type Dots, flowersOnly, paintArrow, paintBusiness, paintGround, paintLamp, paintMarker, paintRail, paintRoad, paintTile,
+  ART_H, type Dots, flowersOnly, fountainFrames, hasBench, hasFountain, hasLamp, paintArrow, paintBench, paintBusiness, paintFountain, paintGround, paintLamp, paintMarker, paintRail, paintRoad, paintTile,
   TILE_H, TILE_TOP, TILE_W, tileVariant,
 } from "./tileArt";
 
@@ -23,6 +24,9 @@ export class TownScene extends Phaser.Scene {
   private readonly residents = new Residents(0);
   private walkers: Phaser.GameObjects.Image[] = [];
   private walked = 0;
+  private stage: Stage | undefined;
+  private roads: Phaser.GameObjects.Image[] = [];
+  private fountains: Phaser.GameObjects.Image[] = [];
   private still = false;
   private marker!: Phaser.GameObjects.Container;
   private arrow!: Phaser.GameObjects.Container;
@@ -52,7 +56,7 @@ export class TownScene extends Phaser.Scene {
       this.tweens.add({ targets: arrow, y: -4, duration: 500, ease: "Sine.easeInOut", yoyo: true, repeat: -1 });
     }
 
-    this.drawRoads();
+    this.drawRoads(1);
 
     this.input.on("pointerdown", () => {
       this.pressed = true;
@@ -80,9 +84,13 @@ export class TownScene extends Phaser.Scene {
     this.walked += elapsed;
     this.residents.step(elapsed / 1000);
     this.drawResidents();
+    const texture = this.fountainTexture(Math.floor(this.walked / 200) % fountainFrames);
+    for (const fountain of this.fountains) fountain.setTexture(texture);
   }
 
-  show(tiles: Tile[], selected: string | null, shops: MapShop[], walkers: number) {
+  /** stageは道の景観の段階。取得できない間はundefinedで、前の景観のままにする。 */
+  show(tiles: Tile[], selected: string | null, shops: MapShop[], walkers: number, stage: Stage | undefined) {
+    if (stage) this.drawRoads(stage);
     this.residents.setShops(shops);
     this.residents.setCount(walkers);
     this.drawResidents();
@@ -122,15 +130,32 @@ export class TownScene extends Phaser.Scene {
     return this.add.image(x, y, texture).setOrigin(0.5, TILE_TOP / ART_H).setDepth(depth + view.u + view.v);
   }
 
-  private drawRoads() {
+  private drawRoads(stage: Stage) {
+    if (stage === this.stage) return;
+    this.stage = stage;
+    for (const image of this.roads.splice(0)) image.destroy();
+    this.fountains = [];
+    const add = (at: Point, texture: string, depth?: number) => {
+      const image = this.addTile(at, texture, depth);
+      this.roads.push(image);
+      return image;
+    };
+    const art = (key: string, paint: (dots: Dots) => void) => this.texture(key, TILE_W, ART_H, paint);
     for (const { u, v, kind } of roadTiles) {
+      const at = { u, v };
       const variant = tileVariant(u, v);
-      this.addTile({ u, v }, this.texture(`road-${kind}-${variant}`, TILE_W, ART_H, (dots) => paintRoad(dots, kind, variant)), GROUND);
-      if (kind === "crossing" && variant % 2 === 0) this.addTile({ u, v }, this.texture("lamp", TILE_W, ART_H, paintLamp));
+      add(at, art(`road-${kind}-${variant}-${stage}`, (dots) => paintRoad(dots, kind, variant, stage)), GROUND);
+      if (hasLamp(kind, stage)) add(at, art("lamp", paintLamp));
+      if (hasFountain(kind, variant, stage)) this.fountains.push(add(at, this.fountainTexture(0)));
+      if (kind !== "bridge" && kind !== "crossing" && hasBench(kind, variant, stage)) add(at, art(`bench-${kind}`, (dots) => paintBench(dots, kind)));
       if (kind !== "bridge") continue;
-      this.addTile({ u, v }, this.texture("rail-back", TILE_W, ART_H, (dots) => paintRail(dots, "back")));
-      this.addTile({ u, v }, this.texture("rail-front", TILE_W, ART_H, (dots) => paintRail(dots, "front")), 0.9);
+      add(at, art("rail-back", (dots) => paintRail(dots, "back")));
+      add(at, art("rail-front", (dots) => paintRail(dots, "front")), 0.9);
     }
+  }
+
+  private fountainTexture(frame: number): string {
+    return this.texture(`fountain-${frame}`, TILE_W, ART_H, (dots) => paintFountain(dots, frame));
   }
 
   private drawResidents() {

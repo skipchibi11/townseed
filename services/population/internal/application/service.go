@@ -131,6 +131,11 @@ type purchaseCompletedData struct {
 	Bought     int64  `json:"bought"`
 }
 
+type populationUpdatedData struct {
+	Population int64 `json:"population"`
+	Version    int64 `json:"version"`
+}
+
 type parcelOwnerChangedData struct {
 	ParcelID domain.ParcelID `json:"parcelId"`
 	OwnerID  string          `json:"ownerId"`
@@ -197,6 +202,11 @@ func (s *Service) step(ctx context.Context, tx Tx, now domain.GameTime) (more, s
 func (s *Service) startDay(ctx context.Context, tx Tx, day domain.Census) (bool, error) {
 	id := uuid.NewV7().String()
 	if started, err := tx.AddDay(ctx, day, id, s.now()); err != nil || !started {
+		return false, err
+	}
+	// 通知が失われても次の日に正しくなるよう、人口が変わらない日も知らせる
+	updated := newEvent(ctx, s.now(), "population.population_updated.v1", "population", populationUpdatedData{day.Population, day.Date + 1})
+	if err := tx.AppendEvent(ctx, updated); err != nil {
 		return false, err
 	}
 	return true, s.requestAllowance(ctx, tx, id, day)

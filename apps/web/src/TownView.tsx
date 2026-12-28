@@ -95,7 +95,14 @@ export function TownView({ api, player, onLogout, onUnauthorized }: Props) {
         <span className="player">{player.displayName}</span>
         <button type="button" onClick={onLogout}>ログアウト</button>
       </header>
-      <TownMap tiles={tiles} shops={shops} walkers={walkerCount(town.population?.population)} selected={parcel?.id ?? null} onSelect={select} />
+      <TownMap
+        tiles={tiles}
+        shops={shops}
+        walkers={walkerCount(town.population?.population)}
+        stage={town.scenery?.landscape.stage}
+        selected={parcel?.id ?? null}
+        onSelect={select}
+      />
       <aside>
         <nav aria-label="表示の切り替え">
           {(Object.keys(panels) as Panel[]).map((key) => (
@@ -108,7 +115,7 @@ export function TownView({ api, player, onLogout, onUnauthorized }: Props) {
           {panel === "market" && (
             <MarketPanel api={api} stocks={town.stocks} account={town.account} onUnauthorized={onUnauthorized} actions={actions} />
           )}
-          {panel === "town" && <PopulationPanel population={town.population} />}
+          {panel === "town" && <PopulationPanel population={town.population} landscape={town.scenery?.landscape} />}
           {panel === "history" && <HistoryPanel api={api} account={town.account} onUnauthorized={onUnauthorized} />}
         </div>
       </aside>

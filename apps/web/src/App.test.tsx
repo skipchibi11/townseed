@@ -43,7 +43,7 @@ beforeEach(() => {
     }),
     "GET /api/shop/v1/shops": () => ({ body: { gameTime: { seconds: 0, rate: 24 }, price: 200, shelves: 3, shops: [] } }),
     "GET /api/shop/v1/goods": () => ({ body: { goods: [{ item: "flour", basePrice: 22 }, { item: "bread", basePrice: 40 }] } }),
-    "GET /api/town/v1/scenery": () => ({ body: { fields: [], workshops: [], shops: [] } }),
+    "GET /api/town/v1/scenery": () => ({ body: { landscape: { stage: 1, nextAt: 50 }, fields: [], workshops: [], shops: [] } }),
     "GET /api/population/v1/population": () => ({
       body: { population: 20, limit: 25, satisfaction: null, demands: [{ item: "bread", quantity: 4 }] },
     }),
@@ -527,6 +527,7 @@ test("ほかのプレイヤーの区画を、畑と設備の様子どおりに�
   });
   routes["GET /api/town/v1/scenery"] = () => ({
     body: {
+      landscape: { stage: 2, nextAt: 150 },
       fields: [
         { parcelId: "mine", crop: "tomato", startedAt: 0, maturesAt: 1 }, // 遅れて届く自分の様子は使わない
         { parcelId: "soil", crop: null, startedAt: null, maturesAt: null },
@@ -571,13 +572,24 @@ test("人口、満足度、住民が欲しい物を示す", async () => {
   expect(screen.getByText("人口 20人")).toBeTruthy();
   expect(screen.getByText("20人（上限25人）")).toBeTruthy();
   expect(screen.getByText("まだ買い物の記録がありません")).toBeTruthy();
+  expect(screen.getByText("土の小道")).toBeTruthy();
+  expect(screen.getByText("人口が50人になると「石畳の道」に変わります")).toBeTruthy();
   expect(screen.getByText("パン").parentElement!.textContent).toBe("パン4個");
 
   cleanup();
   routes["GET /api/population/v1/population"] = () => ({ body: { population: 1050, limit: 1200, satisfaction: 72, demands: [] } });
+  routes["GET /api/town/v1/scenery"] = () => ({ body: { landscape: { stage: 4, nextAt: null }, fields: [], workshops: [], shops: [] } });
   await openTown("街");
+  expect(screen.getByText("ベンチと噴水のある道")).toBeTruthy();
   expect(screen.getByText("1,050人（上限1,200人）")).toBeTruthy();
   expect(screen.getByText("72%")).toBeTruthy();
+});
+
+test("Townに接続できない間は、景観の案内だけを隠す", async () => {
+  routes["GET /api/town/v1/scenery"] = () => ({ status: 503, body: null });
+  await openTown("街");
+  expect(screen.getByText("20人（上限25人）")).toBeTruthy();
+  expect(screen.queryByText("街の景観")).toBeNull();
 });
 
 test("Populationに接続できなくても、農園は操作できる", async () => {

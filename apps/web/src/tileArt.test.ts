@@ -1,7 +1,10 @@
 import { expect, test } from "vitest";
-import type { CropId } from "./api";
+import type { CropId, Stage } from "./api";
 import { cropNames, type Facilities } from "./game";
-import { ART_H, type Dots, paintBusiness, paintGround, paintLamp, paintRail, paintRoad, paintTile, TILE_W, tileVariant } from "./tileArt";
+import {
+  ART_H, type Dots, fountainFrames, hasBench, hasFountain, hasLamp, paintBench, paintBusiness, paintFountain, paintGround, paintLamp, paintRail, paintRoad, paintTile, TILE_W, tileVariant,
+} from "./tileArt";
+import { roadTiles } from "./streets";
 
 type Look = Parameters<typeof paintTile>[1];
 
@@ -53,15 +56,39 @@ test("商工業地は、設備の組み合わせと状態ごとに絵が異な�
   expect(new Set([...arts, paint("owned")]).size).toBe(10);
 });
 
-test("道、橋、街灯の絵は、枠からはみ出さない", () => {
+const stages: Stage[] = [1, 2, 3, 4];
+
+test("道、橋、道端の物の絵は、枠からはみ出さない", () => {
   for (const kind of ["column", "row", "crossing", "bridge"] as const) {
-    for (let variant = 0; variant < 16; variant++) record(`${kind} ${variant}`, (dots) => paintRoad(dots, kind, variant));
+    for (const stage of stages) {
+      for (let variant = 0; variant < 16; variant++) record(`${kind} ${variant} ${stage}`, (dots) => paintRoad(dots, kind, variant, stage));
+    }
   }
   record("grass", (dots) => paintGround(dots, false));
   record("water", (dots) => paintGround(dots, true));
   record("lamp", paintLamp);
   record("back", (dots) => paintRail(dots, "back"));
   record("front", (dots) => paintRail(dots, "front"));
+  for (const kind of ["column", "row"] as const) record(`bench ${kind}`, (dots) => paintBench(dots, kind));
+  const fountains = Array.from({ length: fountainFrames }, (_, i) => record(`fountain ${i}`, (dots) => paintFountain(dots, i)));
+  expect(new Set(fountains).size).toBe(fountainFrames);
+});
+
+test("景観は4段階で変わり、街灯は3段階目、ベンチと噴水は4段階目から置く", () => {
+  const seen = stages.map((stage) => {
+    const roads = roadTiles.map(({ u, v, kind }) => ({ kind, variant: tileVariant(u, v) }));
+    const count = (has: (road: (typeof roads)[number]) => boolean) => roads.filter(has).length > 0;
+    return {
+      art: record(`${stage}`, (dots) => paintRoad(dots, "column", 0, stage)),
+      lamp: count((r) => hasLamp(r.kind, stage)),
+      bench: count((r) => hasBench(r.kind, r.variant, stage)),
+      fountain: count((r) => hasFountain(r.kind, r.variant, stage)),
+    };
+  });
+  expect(new Set(seen.slice(0, 3).map((s) => s.art)).size).toBe(3);
+  expect(seen.map((s) => s.lamp)).toEqual([false, false, true, true]);
+  expect(seen.map((s) => s.bench)).toEqual([false, false, false, true]);
+  expect(seen.map((s) => s.fountain)).toEqual([false, false, false, true]);
 });
 
 test("絵の種類は座標だけで決まる", () => {

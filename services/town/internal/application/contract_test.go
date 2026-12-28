@@ -10,17 +10,19 @@ import (
 
 type recorder struct{ got any }
 
-func (r *recorder) SaveField(_ context.Context, f Field) error       { r.got = f; return nil }
-func (r *recorder) SaveWorkshop(_ context.Context, w Workshop) error { r.got = w; return nil }
-func (r *recorder) SaveShop(_ context.Context, s Shop) error         { r.got = s; return nil }
-func (r *recorder) Scenery(context.Context) (Scenery, error)         { return Scenery{}, nil }
+func (r *recorder) SaveField(_ context.Context, f Field) error           { r.got = f; return nil }
+func (r *recorder) SaveWorkshop(_ context.Context, w Workshop) error     { r.got = w; return nil }
+func (r *recorder) SaveShop(_ context.Context, s Shop) error             { r.got = s; return nil }
+func (r *recorder) SavePopulation(_ context.Context, p Population) error { r.got = p; return nil }
+func (r *recorder) Scenery(context.Context) (Scenery, error)             { return Scenery{}, nil }
 
 // contracts/events の例を受け取ると、設備のID以外のすべての項目を保存することを確認する。
 func TestEventContracts(t *testing.T) {
 	for name, id := range map[string]string{
-		"farm/field_updated":          "fieldId",
-		"production/workshop_updated": "workshopId",
-		"shop/shop_updated":           "shopId",
+		"farm/field_updated":            "fieldId",
+		"production/workshop_updated":   "workshopId",
+		"shop/shop_updated":             "shopId",
+		"population/population_updated": "",
 	} {
 		t.Run(name, func(t *testing.T) {
 			file, err := os.ReadFile("../../../../contracts/events/" + name + ".v1.schema.json")

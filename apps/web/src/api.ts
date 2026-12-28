@@ -116,7 +116,12 @@ export type Shop = {
 export type Retail = { price: number; shelves: number; shops: Shop[]; goods: Goods[] };
 
 /** 全員に見える街の様子。所有者、在庫、売り上げは含まない。 */
+/** 道の景観の段階。1が土の小道、2が石畳、3が街灯と花壇、4がベンチと噴水。 */
+export type Stage = 1 | 2 | 3 | 4;
+
 export type Scenery = {
+  /** nextAtは次の段階になる人口。最後の段階ではnull。 */
+  landscape: { stage: Stage; nextAt: number | null };
   /** 作物がなければ、crop、startedAt、maturesAtはnull。 */
   fields: { parcelId: string; crop: CropId | null; startedAt: number | null; maturesAt: number | null }[];
   workshops: { parcelId: string; working: boolean }[];

@@ -1,0 +1,66 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "population.population_updated.v1",
+  "description": "ゲーム内の1日が始まり、その日の人口が決まった。人口が変わらない日も知らせる",
+  "type": "object",
+  "required": [
+    "eventId",
+    "eventType",
+    "occurredAt",
+    "aggregateId",
+    "correlationId",
+    "data"
+  ],
+  "properties": {
+    "eventId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "eventType": {
+      "const": "population.population_updated.v1"
+    },
+    "occurredAt": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "aggregateId": {
+      "type": "string"
+    },
+    "correlationId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "data": {
+      "type": "object",
+      "required": [
+        "population",
+        "version"
+      ],
+      "properties": {
+        "population": {
+          "type": "integer",
+          "description": "その日の人口",
+          "minimum": 20
+        },
+        "version": {
+          "type": "integer",
+          "description": "ゲーム内の1日ごとに増える版。古い通知を見分けるために使う",
+          "minimum": 1
+        }
+      }
+    }
+  },
+  "examples": [
+    {
+      "eventId": "0199f6c2-0000-7000-8000-00000000000a",
+      "eventType": "population.population_updated.v1",
+      "occurredAt": "2026-12-26T13:00:00Z",
+      "aggregateId": "population",
+      "correlationId": "0199f6c2-0000-7000-8000-00000000000b",
+      "data": {
+        "population": 52,
+        "version": 31
+      }
+    }
+  ]
+}

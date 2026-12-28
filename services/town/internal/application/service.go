@@ -5,6 +5,8 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+
+	"github.com/townseed/townseed/services/town/internal/domain"
 )
 
 // Field は畑の様子。作物がなければ、Crop、StartedAt、MaturesAtはnil。時刻はゲーム内の起点からの秒数。
@@ -31,11 +33,18 @@ type Shop struct {
 	Version int64  `json:"version"`
 }
 
-// Scenery は街の様子。
+// Population は街の人口。
+type Population struct {
+	Population int64 `json:"population"`
+	Version    int64 `json:"version"`
+}
+
+// Scenery は街の様子。人口がまだ届いていなければ、Populationは0になる。
 type Scenery struct {
-	Fields    []Field
-	Workshops []Workshop
-	Shops     []Shop
+	Population int64
+	Fields     []Field
+	Workshops  []Workshop
+	Shops      []Shop
 }
 
 // Store は街の様子を保存する。Saveは、保存済みの版より新しいときだけ上書きする。
@@ -43,6 +52,7 @@ type Store interface {
 	SaveField(ctx context.Context, field Field) error
 	SaveWorkshop(ctx context.Context, workshop Workshop) error
 	SaveShop(ctx context.Context, shop Shop) error
+	SavePopulation(ctx context.Context, population Population) error
 	Scenery(ctx context.Context) (Scenery, error)
 }
 
@@ -52,7 +62,10 @@ func NewService(store Store) *Service { return &Service{store} }
 
 func (s *Service) Scenery(ctx context.Context) (Scenery, error) { return s.store.Scenery(ctx) }
 
-// HandleEvent は、設備の様子の変更を保存する。関係のない種類は無視する。
+// Landscape は、道の景観を返す。
+func (s Scenery) Landscape() domain.Landscape { return domain.LandscapeFor(s.Population) }
+
+// HandleEvent は、設備の様子と人口の変更を保存する。関係のない種類は無視する。
 func (s *Service) HandleEvent(ctx context.Context, event InboundEvent) error {
 	switch event.Type {
 	case "farm.field_updated.v1":
@@ -61,6 +74,8 @@ func (s *Service) HandleEvent(ctx context.Context, event InboundEvent) error {
 		return save(ctx, event, s.store.SaveWorkshop, func(w Workshop) int64 { return w.Version })
 	case "shop.shop_updated.v1":
 		return save(ctx, event, s.store.SaveShop, func(s Shop) int64 { return s.Version })
+	case "population.population_updated.v1":
+		return save(ctx, event, s.store.SavePopulation, func(p Population) int64 { return p.Version })
 	}
 	return nil
 }

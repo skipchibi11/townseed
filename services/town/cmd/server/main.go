@@ -62,7 +62,7 @@ func run(logger *slog.Logger) error {
 	defer client.Close()
 
 	var background sync.WaitGroup
-	for _, subscription := range []string{"town.farm-events", "town.production-events", "town.shop-events"} {
+	for _, subscription := range []string{"town.farm-events", "town.production-events", "town.shop-events", "town.population-events"} {
 		background.Go(func() { messaging.RunSubscriber(ctx, client, subscription, service.HandleEvent, logger) })
 	}
 

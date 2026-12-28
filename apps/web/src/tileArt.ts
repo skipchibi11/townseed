@@ -1,4 +1,4 @@
-import type { CropId } from "./api";
+import type { CropId, Stage } from "./api";
 import type { Facilities, TileLook } from "./game";
 import type { RoadTile } from "./streets";
 
@@ -224,29 +224,139 @@ export function paintTile(c: Dots, look: Exclude<TileLook, "business">, crop: Cr
   }
 }
 
-/** 道と橋の地面。variantで石の並びと草花を変える。 */
-export function paintRoad(c: Dots, kind: RoadTile["kind"], variant: number) {
+/** 道と橋の地面。variantで石の並びと草花を、stageで景観の段階を変える。橋は段階によらず同じ絵になる。 */
+export function paintRoad(c: Dots, kind: RoadTile["kind"], variant: number, stage: Stage) {
   const bridge = kind === "bridge";
   paintGround(c, bridge);
   if (bridge) paintWater(c, 15);
+  const plaza = !bridge && hasFountain(kind, variant, stage);
   for (let row = 0; row < TILE_H; row++) {
     for (let x = CX - halfWidth(row); x < CX + halfWidth(row); x++) {
-      // マスの中の位置（0〜1）。uは右下、vは左下へ進む
-      const u = ((x + 0.5 - CX) / CX + (row + 0.5) / (TILE_H / 2)) / 2;
-      const v = u - (x + 0.5 - CX) / CX;
+      const { u, v } = inTile(x, row);
       const across = Math.min(kind === "column" ? 1 : Math.abs(v - 0.5), kind === "column" || kind === "crossing" ? Math.abs(u - 0.5) : 1);
-      if (across > 0.33) continue;
-      dot(c, bridge ? plank(u, across) : cobble(u, v, across, variant), x, TILE_TOP + row);
+      let color: string | undefined;
+      if (bridge) color = across > 0.33 ? undefined : plank(u, across);
+      else if (stage === 1) color = dirt(x, row, across, variant);
+      else if (across <= 0.33) color = cobble(u, v, across, variant);
+      else if (plaza) color = cobble(u, v, 0, variant + 2); // 噴水のまわりは、角まで石を敷く
+      if (color) dot(c, color, x, TILE_TOP + row);
     }
   }
+  if (bridge) return;
+  if (stage >= 3) return paintBeds(c, kind, variant, stage);
   if (kind === "crossing") {
-    for (const [x, y, color] of [[7, 16, "#ffa6bf"], [56, 16, "#ffffff"], [32, 5, "#ffd95c"], [32, 27, "#ffa6bf"]] as const) flower(c, x, TILE_TOP + y - 1, color);
+    for (const [x, y, color] of [[7, 16, "#ffa6bf"], [56, 16, "#ffffff"], [32, 27, "#ffd95c"]] as const) flower(c, x, TILE_TOP + y - 1, color);
   } else if (kind === "column" && variant % 3 === 0) {
     flower(c, 13, TILE_TOP + 12, "#ffa6bf");
     flower(c, 51, TILE_TOP + 18, "#ffd95c");
   } else if (kind === "row" && variant % 3 === 0) {
     flower(c, 21, TILE_TOP + 23, "#ffffff");
     flower(c, 45, TILE_TOP + 8, "#ffa6bf");
+  }
+}
+
+/** マスの中の位置（0〜1）。uは右下、vは左下へ進む。 */
+function inTile(x: number, row: number) {
+  const u = ((x + 0.5 - CX) / CX + (row + 0.5) / (TILE_H / 2)) / 2;
+  return { u, v: u - (x + 0.5 - CX) / CX };
+}
+
+/** 踏み固めた土の道。縁を不ぞろいにし、小石と草を散らす。 */
+function dirt(x: number, row: number, across: number, variant: number): string | undefined {
+  const grain = tileVariant(x + variant * 64, row);
+  const edge = 0.25 + (tileVariant((x >> 2) + variant * 16, row >> 1) % 4) * 0.02;
+  if (across > edge) return undefined;
+  if (across > edge - 0.04) return "#b98f5c";
+  if (grain === 0) return "#e8d0a4";
+  if (grain === 1) return "#b98f5c";
+  // 中央には、草の残る筋
+  if (across < 0.05 && grain < 6) return "#a9b868";
+  return grain < 9 ? "#cfa670" : "#d6b07c";
+}
+
+/** 街灯と花壇の段階から、道端に花壇を作る。店の扉へ通る場所は空ける。 */
+function paintBeds(c: Dots, kind: RoadTile["kind"], variant: number, stage: Stage) {
+  if (kind === "crossing") {
+    flower(c, 7, TILE_TOP + 15, "#ffa6bf");
+    flower(c, 32, TILE_TOP + 26, "#ffd95c");
+    return;
+  }
+  if (!hasBench(kind, variant, stage)) bed(c, kind, 0.09, 0.45, 0.88, variant);
+  bed(c, kind, 0.91, 0.15, 0.85, variant + 1);
+}
+
+/** 道に沿った花壇。acrossは道を横切る向き、fromとtoは道に沿った向きの位置。 */
+function bed(c: Dots, kind: RoadTile["kind"], across: number, from: number, to: number, variant: number) {
+  const at = (along: number) => {
+    const [u, v] = kind === "column" ? [across, along] : [along, across];
+    return { x: Math.round(CX + (u - v) * CX), y: TILE_TOP + Math.round(((u + v) * TILE_H) / 2) };
+  };
+  const steps = Math.round((to - from) * CX);
+  for (let i = 0; i <= steps; i++) {
+    const { x, y } = at(from + ((to - from) * i) / steps);
+    dot(c, i % 3 === 0 ? "#6fb552" : "#4f9a45", x, y - 2, 1, 3);
+    dot(c, "#a8744a", x, y + 1);
+    dot(c, "#efe3c8", x, y + 2);
+  }
+  const colors = ["#ffa6bf", "#fffdf0", "#ffd95c", "#e8705c", "#c9a8e8"];
+  for (let i = 2; i < steps; i += 5) {
+    const { x, y } = at(from + ((to - from) * i) / steps);
+    const color = colors[(i + variant) % colors.length]!;
+    dot(c, color, x - 1, y - 3, 3);
+    dot(c, color, x, y - 4, 1, 3);
+    dot(c, color === "#ffd95c" ? "#e8893a" : "#fff0a0", x, y - 3);
+  }
+}
+
+export const hasLamp = (kind: RoadTile["kind"], stage: Stage) => kind === "crossing" && stage >= 3;
+export const hasFountain = (kind: RoadTile["kind"], variant: number, stage: Stage) => kind === "crossing" && variant % 2 === 1 && stage >= 4;
+export const hasBench = (kind: RoadTile["kind"], variant: number, stage: Stage) =>
+  (kind === "column" || kind === "row") && variant % 4 === 2 && stage >= 4;
+
+/** 道の奥側に置くベンチ。住民は手前を通る。 */
+export function paintBench(c: Dots, kind: "column" | "row") {
+  // columnでは左下へ、rowでは右下へ伸び、座面は道の側へ張り出す。columnでは、店の扉へ通る場所を空ける
+  const [x0, y0, way] = kind === "column" ? [21, TILE_TOP + 7, -1] : [38, TILE_TOP + 5, 1];
+  const length = 15;
+  for (let i = 0; i < length; i++) {
+    const x = x0 + way * i;
+    const y = y0 + Math.floor(i / 2);
+    const end = i === 1 || i === length - 2;
+    if (end) dot(c, "#4d5f57", x, y - 10, 1, 11);
+    dot(c, "#c98f58", x, y - 11, 1, 2);
+    dot(c, "#b5794a", x, y - 8, 1, 2);
+    for (let depth = 1; depth <= 3; depth++) dot(c, depth === 2 ? "#d3a26c" : "#f0c78f", x - way * depth * 2, y - 5 + depth, 1, 2);
+    dot(c, "#8a5a3a", x - way * 6, y);
+    if (end) dot(c, "#4d5f57", x - way * 6, y, 1, 4);
+  }
+  // 座面のすき間を埋める
+  for (let i = 0; i < length; i++) {
+    const y = y0 + Math.floor(i / 2);
+    for (const depth of [1, 3, 5]) dot(c, "#e3b67e", x0 + way * (i - depth), y - 5 + Math.ceil(depth / 2), 1, 1);
+  }
+}
+
+export const fountainFrames = 3;
+
+/** 交差点の奥の角に置く、2段の噴水。frameで水の動きを変える。 */
+export function paintFountain(c: Dots, frame: number) {
+  const y = TILE_TOP + 4;
+  disc(c, "#a89f8c", CX, y + 2, 11, 5);
+  disc(c, "#e6dfcf", CX, y, 11, 5);
+  disc(c, "#5fb6df", CX, y, 9, 3);
+  dot(c, "#c8ecf8", CX - 7 + frame * 2, y - 1, 3);
+  dot(c, "#c8ecf8", CX + 5 - frame * 2, y + 1, 3);
+  dot(c, "#cfc6b3", CX - 1, y - 11, 3, 11);
+  dot(c, "#a89f8c", CX + 1, y - 11, 1, 11);
+  disc(c, "#a89f8c", CX, y - 10, 5, 2);
+  disc(c, "#e6dfcf", CX, y - 11, 5, 2);
+  disc(c, "#7cc9ea", CX, y - 11, 3, 1);
+  // 吹き上がり、左右へ落ちる水
+  dot(c, "#eefaff", CX, y - 17 - (frame === 1 ? 1 : 0), 1, 6);
+  for (const side of [-1, 1]) {
+    dot(c, "#c8ecf8", CX + side * 2, y - 17 + frame, 1, 2);
+    dot(c, "#eefaff", CX + side * 3, y - 15 + frame, 1, 2);
+    for (let drop = frame; drop < 8; drop += 3) dot(c, "#c8ecf8", CX + side * 6, y - 9 + drop, 1, 2);
   }
 }
 

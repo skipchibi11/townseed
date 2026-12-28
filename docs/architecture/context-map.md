@@ -27,6 +27,7 @@ flowchart LR
     Land -->|land.parcel_owner_changed| Population
     Population <-->|"住民への発行"| Wallet
     Population <-->|"住民の買い物"| Shop
+    Population -->|"人口"| Town
 ```
 
 ## 将来像
@@ -94,6 +95,7 @@ flowchart LR
 | Land → Population | 公表された言語 | Populationは、所有者のいる区画の数だけを人口の上限に読み替え、所有者は保存しない |
 | Population → Wallet | 顧客・供給者 | Populationは人口から1日の金額と残高の上限を計算し、Walletの汎用的な発行に変換する（[ADR 0015](../adr/0015-residents-account.md)） |
 | Farm、Production、Shop → Town | 公表された言語 | 外から見える様子だけを知らせる。Townは、作物やレシピの規則を持たない（[ADR 0014](../adr/0014-town-scenery.md)） |
+| Population → Town | 公表された言語 | Populationは人口だけを知らせる。Townは、それを道の景観の段階に読み替える（[ADR 0013](../adr/0013-population-and-town.md)） |
 | 各コンテキスト → Economy、News | 公表された言語 | 受信専用とし、元のコンテキストに影響を与えない |
 
 ## 境界の判断

@@ -18,7 +18,7 @@ import (
 )
 
 func TestScenery(t *testing.T) {
-	pool := openDatabase(t, "fields, workshops, shops")
+	pool := openDatabase(t, "fields, workshops, shops, population")
 	service := application.NewService(persistence.NewStore(pool))
 	handler := httpapi.NewHandler(service, pool, authenticate, slog.New(slog.DiscardHandler))
 	handle := func(eventType, format string, args ...any) error {
@@ -31,7 +31,7 @@ func TestScenery(t *testing.T) {
 			t.Fatalf("got %d %s\nwant %s", code, got, want)
 		}
 	}
-	expect(`{"fields":[],"shops":[],"workshops":[]}`)
+	expect(`{"fields":[],"landscape":{"nextAt":50,"stage":1},"shops":[],"workshops":[]}`)
 
 	// 順序が入れ替わり、重複しながら同時に届いても、最も新しい版の様子になる
 	field, workshop, shop := uuid.New().String(), uuid.New().String(), uuid.New().String()
@@ -48,6 +48,7 @@ func TestScenery(t *testing.T) {
 				handle("farm.field_updated.v1", `{"fieldId":%q,"parcelId":%q,%s,"version":%d}`, uuid.New().String(), field, crop, version),
 				handle("production.workshop_updated.v1", `{"workshopId":%q,"parcelId":%q,"working":%t,"version":%d}`, uuid.New().String(), workshop, version%2 == 0, version),
 				handle("shop.shop_updated.v1", `{"shopId":%q,"parcelId":%q,"stocked":%t,"visits":%d,"version":%d}`, uuid.New().String(), shop, version%2 == 0, version, version),
+				handle("population.population_updated.v1", `{"population":%d,"version":%d}`, version*10, version),
 			} {
 				if err != nil {
 					t.Error(err)
@@ -56,13 +57,27 @@ func TestScenery(t *testing.T) {
 		})
 	}
 	wg.Wait()
-	expect(fmt.Sprintf(`{"fields":[{"crop":"wheat","maturesAt":120,"parcelId":%q,"startedAt":20}],"shops":[{"parcelId":%q,"stocked":true,"visits":20}],"workshops":[{"parcelId":%q,"working":true}]}`, field, shop, workshop))
+	expect(fmt.Sprintf(`{"fields":[{"crop":"wheat","maturesAt":120,"parcelId":%q,"startedAt":20}],"landscape":{"nextAt":400,"stage":3},"shops":[{"parcelId":%q,"stocked":true,"visits":20}],"workshops":[{"parcelId":%q,"working":true}]}`, field, shop, workshop))
 
 	// 収穫すると、作物のない畑に戻る
 	if err := handle("farm.field_updated.v1", `{"parcelId":%q,"crop":null,"startedAt":null,"maturesAt":null,"version":%d}`, field, latest+1); err != nil {
 		t.Fatal(err)
 	}
-	expect(fmt.Sprintf(`{"fields":[{"crop":null,"maturesAt":null,"parcelId":%q,"startedAt":null}],"shops":[{"parcelId":%q,"stocked":true,"visits":20}],"workshops":[{"parcelId":%q,"working":true}]}`, field, shop, workshop))
+	expect(fmt.Sprintf(`{"fields":[{"crop":null,"maturesAt":null,"parcelId":%q,"startedAt":null}],"landscape":{"nextAt":400,"stage":3},"shops":[{"parcelId":%q,"stocked":true,"visits":20}],"workshops":[{"parcelId":%q,"working":true}]}`, field, shop, workshop))
+
+	// 人口が最後の段階に達すると次はなくなり、減れば前の段階に戻る
+	for i, stage := range []struct {
+		population int
+		want       string
+	}{{400, `{"nextAt":null,"stage":4}`}, {49, `{"nextAt":50,"stage":1}`}} {
+		if err := handle("population.population_updated.v1", `{"population":%d,"version":%d}`, stage.population, latest+1+i); err != nil {
+			t.Fatal(err)
+		}
+		_, body := call(t, handler, "bob", "GET", "/v1/scenery", "")
+		if got, _ := json.Marshal(body["landscape"]); string(got) != stage.want {
+			t.Fatalf("%d residents: got %s, want %s", stage.population, got, stage.want)
+		}
+	}
 
 	// 壊れた通知は保存せず、再配信に任せる
 	if err := handle("farm.field_updated.v1", `{"parcelId":%q,"crop":"wheat","startedAt":null,"maturesAt":null,"version":99}`, field); err == nil {

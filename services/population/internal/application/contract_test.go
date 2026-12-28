@@ -11,11 +11,12 @@ import (
 // 送受信するデータの形が contracts/events の例と完全に一致することを確認する。
 func TestEventContracts(t *testing.T) {
 	for name, newData := range map[string]func() any{
-		"land/parcel_owner_changed":  func() any { return &parcelOwnerChangedData{} },
-		"shop/purchase_requested":    func() any { return &purchaseRequestedData{} },
-		"shop/purchase_completed":    func() any { return &purchaseCompletedData{} },
-		"wallet/allowance_requested": func() any { return &allowanceRequestedData{} },
-		"wallet/allowance_completed": func() any { return &allowanceCompletedData{} },
+		"population/population_updated": func() any { return &populationUpdatedData{} },
+		"land/parcel_owner_changed":     func() any { return &parcelOwnerChangedData{} },
+		"shop/purchase_requested":       func() any { return &purchaseRequestedData{} },
+		"shop/purchase_completed":       func() any { return &purchaseCompletedData{} },
+		"wallet/allowance_requested":    func() any { return &allowanceRequestedData{} },
+		"wallet/allowance_completed":    func() any { return &allowanceCompletedData{} },
 	} {
 		t.Run(name, func(t *testing.T) {
 			file, err := os.ReadFile("../../../../contracts/events/" + name + ".v1.schema.json")

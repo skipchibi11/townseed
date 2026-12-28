@@ -389,3 +389,4 @@ stateDiagram-v2
 | `wallet.allowance_completed` | Wallet | 住民の口座へ発行した。Populationが、その日の発行額を記録する |
 | `shop.purchase_completed` | Shop | 住民の買い物で買える数が決まった。Populationが、その日の記録に加える |
 | `shop.shop_updated` | Shop | 店舗が使えるようになった時と、陳列の開始、終了、販売のたびに、Townが店舗の様子を更新する |
+| `population.population_updated` | Population | ゲーム内の1日が始まるたびに、Townが人口を更新し、道の景観の段階を決める |

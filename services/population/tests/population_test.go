@@ -220,8 +220,17 @@ func TestAdvanceAfterDowntime(t *testing.T) {
 		AND o.envelope->'data' = jsonb_build_object('allowanceId', d.allowance_id, 'amount', 600, 'limit', 4200)`); n != 6 {
 		t.Fatalf("days with a request = %d, want 6", n)
 	}
-	if n := count(t, p.pool, "SELECT count(*) FROM outbox"); n != 12 {
+	if n := count(t, p.pool, "SELECT count(*) FROM outbox WHERE envelope->>'eventType' LIKE '%_requested.v1'"); n != 12 {
 		t.Fatalf("requests = %d, want 12", n)
+	}
+	// 人口は、日が始まるたびに1回だけ知らせる
+	if n := count(t, p.pool, `SELECT count(*) FROM outbox o JOIN days d
+		ON o.envelope->'data' = jsonb_build_object('population', d.population, 'version', d.date + 1)
+		WHERE o.aggregate_id = 'population' AND o.envelope->>'eventType' = 'population.population_updated.v1'`); n != 6 {
+		t.Fatalf("notices = %d, want 6", n)
+	}
+	if n := count(t, p.pool, "SELECT count(*) FROM outbox WHERE aggregate_id = 'population'"); n != 6 {
+		t.Fatalf("all notices = %d, want 6", n)
 	}
 }
 
@@ -238,7 +247,7 @@ func TestResendStalled(t *testing.T) {
 	p.now = p.now.Add(application.StalledAfter)
 	resend(1)
 	resend(0)
-	if n := count(t, p.pool, "SELECT count(DISTINCT envelope->'data') FROM outbox"); n != 1 {
+	if n := count(t, p.pool, "SELECT count(DISTINCT envelope->'data') FROM outbox WHERE envelope->>'eventType' = 'wallet.allowance_requested.v1'"); n != 1 {
 		t.Fatalf("resent with %d different contents", n)
 	}
 	var id string

@@ -335,7 +335,7 @@ func TestFacilityRecovery(t *testing.T) {
 	receive(t, names[0], miller, "wheat", 18)
 	receive(t, names[1], baker, "potato", 3)
 	receive(t, names[1], baker, "carrot", 3)
-	receive(t, names[1], baker, "bread", 100)
+	receive(t, names[1], baker, "bread", 500)
 	run := func(args ...string) {
 		t.Helper()
 		if _, err := compose(args...); err != nil {
@@ -352,7 +352,7 @@ func TestFacilityRecovery(t *testing.T) {
 		}
 		return got == status
 	}
-	const bread = 100.0
+	const bread = 500.0
 	shown := placeDisplay(t, baker, shopID, 1, "bread", 40, bread)
 	eventually(t, "display open", func() bool { return display(t, baker, shown)["status"] == "open" })
 
@@ -363,9 +363,22 @@ func TestFacilityRecovery(t *testing.T) {
 	soup := startRun(t, baker, workshops[1], "vegetable_soup", 1)
 	eventually(t, "flour waiting for storage", func() bool { return status(t, miller, production+"/v1/runs/"+flour) == "storing" })
 	eventually(t, "sale waiting for goods", func() bool { return saleIs("issuing") })
-	// Walletの停止中: 次の販売が、住民の代金の確保を待つ
-	run("kill", "wallet")
-	eventually(t, "sale waiting for the residents' funds", func() bool { return saleIs("holding,issuing") })
+	// Walletの停止中: 次の販売が、住民の代金の確保を待つ。
+	// 次の日の発行を待つ間に止めると、住民は買い物をしないため、販売が待つまで止め直す
+	waiting := false
+	for attempt := 1; !waiting; attempt++ {
+		if attempt > 10 {
+			t.Fatal("no sale waits for the residents' funds")
+		}
+		run("kill", "wallet")
+		for deadline := time.Now().Add(3 * time.Second); !waiting && time.Now().Before(deadline); time.Sleep(100 * time.Millisecond) {
+			waiting = saleIs("holding,issuing")
+		}
+		if !waiting {
+			t.Logf("attempt %d: the wallet stopped before the allowance", attempt)
+			run("up", "--detach", "--wait", "--no-build", "--no-deps", "wallet")
+		}
+	}
 
 	// 依頼がOutboxからPub/Subへ送られるのを待ってから落とす。Emulatorは保存しないため、依頼は失われる
 	time.Sleep(2 * time.Second)

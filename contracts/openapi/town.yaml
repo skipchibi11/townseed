@@ -12,7 +12,7 @@ paths:
   /v1/scenery:
     get:
       operationId: getScenery
-      summary: 街にあるすべての畑、加工場、店舗の様子
+      summary: 道の景観と、街にあるすべての畑、加工場、店舗の様子
       responses:
         "200":
           description: 街の様子。担当サービスの変更から少し遅れる
@@ -20,8 +20,9 @@ paths:
             application/json:
               schema:
                 type: object
-                required: [fields, workshops, shops]
+                required: [landscape, fields, workshops, shops]
                 properties:
+                  landscape: { $ref: "#/components/schemas/Landscape" }
                   fields: { type: array, items: { $ref: "#/components/schemas/Field" } }
                   workshops: { type: array, items: { $ref: "#/components/schemas/Workshop" } }
                   shops: { type: array, items: { $ref: "#/components/schemas/Shop" } }
@@ -75,6 +76,13 @@ components:
           properties:
             code: { type: string, description: プログラムで判別するための値 }
             message: { type: string, description: 画面に表示できる説明 }
+    Landscape:
+      type: object
+      description: 人口に応じて変わる道の景観
+      required: [stage, nextAt]
+      properties:
+        stage: { type: integer, enum: [1, 2, 3, 4], description: "1: 土の小道、2: 石畳、3: 街灯と花壇、4: ベンチと噴水" }
+        nextAt: { type: [integer, "null"], format: int64, description: 次の段階になる人口。最後の段階ではnull }
     Field:
       type: object
       required: [parcelId, crop, startedAt, maturesAt]

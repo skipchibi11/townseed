@@ -49,7 +49,7 @@
 
 ## 様子の通知
 
-`land.parcel_owner_changed`、`farm.field_updated`、`production.workshop_updated`、`shop.shop_updated` は、変わった後の状態と版を知らせる。受信側は、保存済みの版より新しい通知だけを使う。順序が入れ替わったり途中の通知が失われたりしても、最後の通知で正しい状態になる。
+`land.parcel_owner_changed`、`farm.field_updated`、`production.workshop_updated`、`shop.shop_updated`、`population.population_updated` は、変わった後の状態と版を知らせる。受信側は、保存済みの版より新しい通知だけを使う。順序が入れ替わったり途中の通知が失われたりしても、最後の通知で正しい状態になる。
 
 ## 規則
 

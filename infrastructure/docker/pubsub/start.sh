@@ -24,7 +24,7 @@ subscription() {
   }"
 }
 
-for name in player-events land-events inventory-events farm-events inventory-commands wallet-events wallet-commands production-events shop-events shop-commands dead-letter; do topic "$name"; done
+for name in player-events land-events inventory-events farm-events inventory-commands wallet-events wallet-commands production-events shop-events shop-commands population-events dead-letter; do topic "$name"; done
 
 subscription land.player-events
 subscription land.wallet-events
@@ -47,6 +47,7 @@ subscription shop.shop-commands
 subscription town.farm-events
 subscription town.production-events
 subscription town.shop-events
+subscription town.population-events
 subscription population.land-events
 subscription population.wallet-events
 subscription population.shop-events
