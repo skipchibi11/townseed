@@ -141,7 +141,10 @@ func (s *Service) updateWorkshop(ctx context.Context, tx Tx, id domain.WorkshopI
 	if err := tx.SaveWorkshop(ctx, workshop, s.now()); err != nil {
 		return err
 	}
-	return s.requestForWorkshop(ctx, tx, workshop)
+	if err := s.requestForWorkshop(ctx, tx, workshop); err != nil || workshop.Status != domain.WorkshopPaying {
+		return err
+	}
+	return s.announceWorkshop(ctx, tx, id) // 使えるようになった
 }
 
 // updateRun は製造を進める。結果はすべての依頼元に届くため、知らないIDは無視する。
@@ -160,7 +163,20 @@ func (s *Service) updateRun(ctx context.Context, tx Tx, id domain.RunID, change 
 	if !changed {
 		return nil
 	}
-	return s.saveAndRequestRun(ctx, tx, run)
+	if err := s.saveAndRequestRun(ctx, tx, run); err != nil || run.Status == domain.RunRejected {
+		return err
+	}
+	return s.announceWorkshop(ctx, tx, run.Workshop)
+}
+
+// announceWorkshop は、全員の地図に見せる加工場の様子を知らせる。
+// 製造、加工場の順にロックするため、トランザクションの最後に呼ぶ。
+func (s *Service) announceWorkshop(ctx context.Context, tx Tx, id domain.WorkshopID) error {
+	view, err := tx.RefreshWorkshopView(ctx, id)
+	if err != nil {
+		return err
+	}
+	return s.request(ctx, tx, "production.workshop_updated.v1", string(id), view)
 }
 
 func (s *Service) saveAndRequestRun(ctx context.Context, tx Tx, run domain.Run) error {

@@ -85,6 +85,11 @@ func (t transaction) LockField(ctx context.Context, id domain.FieldID) (domain.F
 	return field, err
 }
 
+func (t transaction) NextFieldVersion(ctx context.Context, id domain.FieldID) (version int64, err error) {
+	err = t.tx.QueryRow(ctx, "UPDATE fields SET version = version + 1 WHERE id = $1 RETURNING version", id).Scan(&version)
+	return version, err
+}
+
 func (t transaction) FindPlantingField(ctx context.Context, id domain.PlantingID) (field domain.FieldID, err error) {
 	err = t.tx.QueryRow(ctx, "SELECT field_id FROM plantings WHERE id = $1", id).Scan(&field)
 	return field, notFoundAs(err, domain.ErrPlantingNotFound)

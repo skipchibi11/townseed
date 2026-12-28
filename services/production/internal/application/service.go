@@ -63,6 +63,8 @@ type Tx interface {
 	// SaveRun は状態と期限と、最後に依頼した時刻を保存する。
 	SaveRun(ctx context.Context, run domain.Run, requestedAt time.Time) error
 
+	// RefreshWorkshopView は、加工場をロックして版を1つ進め、外から見える様子を返す。
+	RefreshWorkshopView(ctx context.Context, id domain.WorkshopID) (WorkshopView, error)
 	AppendEvent(ctx context.Context, event Event) error
 }
 
@@ -70,6 +72,14 @@ type Tx interface {
 type WorkshopState struct {
 	Workshop domain.Workshop
 	Run      *domain.Run
+}
+
+// WorkshopView は、全員の地図に見せる加工場の様子。
+type WorkshopView struct {
+	Workshop domain.WorkshopID `json:"workshopId"`
+	Parcel   domain.ParcelID   `json:"parcelId"`
+	Working  bool              `json:"working"`
+	Version  int64             `json:"version"`
 }
 
 type Service struct {

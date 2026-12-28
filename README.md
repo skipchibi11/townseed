@@ -4,7 +4,7 @@
 
 ユーザー同士の経済活動によって街が発展する、オンライン経済シミュレーションゲームです。マイクロサービス、DDD、イベント駆動アーキテクチャを実践的に学ぶことも目的としています。
 
-現在は **Phase 3（製造・店舗）** までを実装しています。登録すると区画と種が配られ、畑で作物を育てて収穫できます。通貨で土地を買い、市場でほかのプレイヤーと種や収穫物を売買できます。商工業地に加工場を置くと、作物から加工品を作れます。店舗の棚に並べると、街の客が自動で買います。
+現在は **Phase 3（製造・店舗）** までを実装しています。登録すると区画と種が配られ、畑で作物を育てて収穫できます。通貨で土地を買い、市場でほかのプレイヤーと種や収穫物を売買できます。商工業地に加工場を置くと、作物から加工品を作れます。店舗の棚に並べると、街の客が自動で買います。Phase 4（街の発展）は途中で、道を歩く住民と、ほかのプレイヤーの畑、加工場、店舗が地図に見えます。
 
 ## 必要なもの
 
@@ -18,7 +18,7 @@
 ```sh
 nvm use         # .nvmrc のNode.jsに切り替える
 make init       # .env の作成とWebの依存パッケージの導入（初回のみ）
-make up         # 8つのサービス、PostgreSQL、Pub/Sub Emulator、開発用IdP
+make up         # 9つのサービス、PostgreSQL、Pub/Sub Emulator、開発用IdP
 make web        # Webの開発サーバー
 ```
 
@@ -37,6 +37,7 @@ make web        # Webの開発サーバー
 | Market | http://127.0.0.1:8087/readyz | `MARKET_PORT` |
 | Production | http://127.0.0.1:8088/readyz | `PRODUCTION_PORT` |
 | Shop | http://127.0.0.1:8089/readyz | `SHOP_PORT` |
+| Town | http://127.0.0.1:8091/readyz | `TOWN_PORT` |
 | 開発用IdP | http://127.0.0.1:8090/jwks | `DEVIDP_PORT` |
 | PostgreSQL | 127.0.0.1:5432 | `POSTGRES_PORT` |
 | Pub/Sub Emulator | http://127.0.0.1:8085 | `PUBSUB_PORT` |
@@ -60,7 +61,7 @@ make test-browser          # 専用の環境とWebを起動し、画面の操作
 
 ```text
 apps/web/            React + TypeScript + Vite（browser/ は画面の操作のテスト）
-services/            Goサービス（player、land、inventory、farm、wallet、market、production、shop）
+services/            Goサービス（player、land、inventory、farm、wallet、market、production、shop、town）
 tools/devidp/        開発用IdP（ローカル専用）
 tests/e2e/           全サービスを通したテスト
 contracts/           OpenAPIとイベントの契約
@@ -68,7 +69,7 @@ infrastructure/      ローカル環境の初期化スクリプト
 docs/                設計ドキュメント
 ```
 
-Phase 4以降のサービスとTerraformのディレクトリは、実装するフェーズで追加します。
+残りのサービスとTerraformのディレクトリは、実装するフェーズで追加します。
 
 ## ドキュメント
 

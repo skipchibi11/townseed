@@ -1,0 +1,51 @@
+package persistence
+
+import (
+	"context"
+
+	"github.com/jackc/pgx/v5"
+
+	"github.com/townseed/townseed/services/town/internal/application"
+)
+
+// 保存は、保存済みの版より新しい通知だけを使う。重複した通知や、遅れて届いた古い通知では何も変わらない。
+
+func (s *Store) SaveField(ctx context.Context, f application.Field) error {
+	_, err := s.pool.Exec(ctx, `INSERT INTO fields (parcel_id, crop, started_at, matures_at, version) VALUES ($1, $2, $3, $4, $5)
+		ON CONFLICT (parcel_id) DO UPDATE SET crop = excluded.crop, started_at = excluded.started_at, matures_at = excluded.matures_at, version = excluded.version
+		WHERE fields.version < excluded.version`, f.Parcel, f.Crop, f.StartedAt, f.MaturesAt, f.Version)
+	return err
+}
+
+func (s *Store) SaveWorkshop(ctx context.Context, w application.Workshop) error {
+	_, err := s.pool.Exec(ctx, `INSERT INTO workshops (parcel_id, working, version) VALUES ($1, $2, $3)
+		ON CONFLICT (parcel_id) DO UPDATE SET working = excluded.working, version = excluded.version
+		WHERE workshops.version < excluded.version`, w.Parcel, w.Working, w.Version)
+	return err
+}
+
+func (s *Store) SaveShop(ctx context.Context, shop application.Shop) error {
+	_, err := s.pool.Exec(ctx, `INSERT INTO shops (parcel_id, stocked, visits, version) VALUES ($1, $2, $3, $4)
+		ON CONFLICT (parcel_id) DO UPDATE SET stocked = excluded.stocked, visits = excluded.visits, version = excluded.version
+		WHERE shops.version < excluded.version`, shop.Parcel, shop.Stocked, shop.Visits, shop.Version)
+	return err
+}
+
+func (s *Store) Scenery(ctx context.Context) (scenery application.Scenery, err error) {
+	if scenery.Fields, err = list[application.Field](ctx, s, "SELECT parcel_id::text, crop, started_at, matures_at, version FROM fields ORDER BY parcel_id"); err != nil {
+		return scenery, err
+	}
+	if scenery.Workshops, err = list[application.Workshop](ctx, s, "SELECT parcel_id::text, working, version FROM workshops ORDER BY parcel_id"); err != nil {
+		return scenery, err
+	}
+	scenery.Shops, err = list[application.Shop](ctx, s, "SELECT parcel_id::text, stocked, visits, version FROM shops ORDER BY parcel_id")
+	return scenery, err
+}
+
+func list[T any](ctx context.Context, s *Store, query string) ([]T, error) {
+	rows, err := s.pool.Query(ctx, query)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, pgx.RowToStructByPos[T])
+}

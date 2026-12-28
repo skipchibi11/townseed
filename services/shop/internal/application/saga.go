@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
+	"slices"
 
 	"github.com/townseed/townseed/services/shop/internal/domain"
 )
@@ -154,7 +156,30 @@ func (s *Service) updateShop(ctx context.Context, tx Tx, id domain.ShopID, chang
 	if !changed {
 		return nil
 	}
-	return s.saveAndRequestShop(ctx, tx, shop)
+	if err := s.saveAndRequestShop(ctx, tx, shop); err != nil || shop.Status != domain.ShopPaying {
+		return err
+	}
+	return s.announceShop(ctx, tx, id) // 使えるようになった
+}
+
+// announceShop は、全員の地図に見せる店舗の様子を知らせる。
+func (s *Service) announceShop(ctx context.Context, tx Tx, id domain.ShopID) error {
+	return s.announceShops(ctx, tx, map[domain.ShopID]int64{id: 0})
+}
+
+// announceShops は、増えた買い物の回数とともに、店舗の様子を知らせる。
+// 陳列、店舗の順にロックするため、トランザクションの最後に呼ぶ。店舗どうしは、待ち合わないようにIDの順にロックする。
+func (s *Service) announceShops(ctx context.Context, tx Tx, visits map[domain.ShopID]int64) error {
+	for _, id := range slices.Sorted(maps.Keys(visits)) {
+		view, err := tx.RefreshShopView(ctx, id, visits[id])
+		if err != nil {
+			return err
+		}
+		if err := s.request(ctx, tx, "shop.shop_updated.v1", string(id), view); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // updateDisplay は陳列を進める。結果はすべての依頼元に届くため、知らないIDは無視する。
@@ -173,7 +198,10 @@ func (s *Service) updateDisplay(ctx context.Context, tx Tx, id domain.DisplayID,
 	if !changed {
 		return nil
 	}
-	return s.saveAndRequestDisplay(ctx, tx, display)
+	if err := s.saveAndRequestDisplay(ctx, tx, display); err != nil || display.Status == domain.DisplayRejected {
+		return err
+	}
+	return s.announceShop(ctx, tx, display.Shop)
 }
 
 // updateSale は販売を進め、進んだかどうかを返す。結果はすべての依頼元に届くため、知らないIDは無視する。
@@ -211,10 +239,14 @@ func (s *Service) goodsIssued(ctx context.Context, tx Tx, data reservedIssueData
 	if err != nil {
 		return err
 	}
-	if display.CloseIfSoldOut(issuing) || display.Status == domain.DisplayWithdrawing {
-		return s.saveAndRequestDisplay(ctx, tx, display)
+	closed := display.CloseIfSoldOut(issuing)
+	if !closed && display.Status != domain.DisplayWithdrawing {
+		return nil
 	}
-	return nil
+	if err := s.saveAndRequestDisplay(ctx, tx, display); err != nil || !closed {
+		return err
+	}
+	return s.announceShop(ctx, tx, display.Shop)
 }
 
 func (s *Service) saveAndRequestShop(ctx context.Context, tx Tx, shop domain.Shop) error {

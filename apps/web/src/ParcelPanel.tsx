@@ -1,6 +1,6 @@
 import { useState } from "react";
-import type { Crop, LandUse, Parcel, Stock } from "./api";
-import { cropNames, fieldLook, formatMoney, formatRemaining, growth, itemName, landUseNames } from "./game";
+import type { Crop, LandUse, Parcel, Scenery, Stock } from "./api";
+import { cropNames, fieldLook, formatMoney, formatRemaining, growth, itemName, landUseNames, neighborFacilities } from "./game";
 import { ShopPanel, shopSummary } from "./ShopPanel";
 import type { Town, useTown } from "./useTown";
 import { WorkshopPanel, workshopSummary } from "./WorkshopPanel";
@@ -25,7 +25,7 @@ export function ParcelPanel({ town, now, parcel, onSelect, actions }: Props) {
       <section>
         <h2>{parcel?.ownership === "mine" ? "あなたの区画" : "区画"}</h2>
         {mine.length === 0 && <p>区画を準備しています</p>}
-        {parcel?.ownership === "other" && <p>ほかのプレイヤーの区画です</p>}
+        {parcel?.ownership === "other" && <Neighbor town={town} now={now} parcel={parcel} />}
         {parcel?.ownership === "none" && <Unowned key={parcel.id} town={town} parcel={parcel} actions={actions} />}
         {parcel?.ownership === "mine" && parcel.use === "business" && (
           <div className="facilities" key={parcel.id}>
@@ -79,6 +79,31 @@ function summary(town: Town, parcel: Parcel, now: number): string {
   if (planting?.status === "growing") return `${cropNames[planting.crop]} ${formatRemaining(planting, now, town.gameTime.rate)}`;
   if (planting) return `${cropNames[planting.crop]} 準備中`;
   return fieldLook(town.fields.find((f) => f.parcelId === parcel.id), now) === "owned" ? "畑なし" : "何も植えていません";
+}
+
+/** ほかのプレイヤーの区画の、外から見える様子。 */
+function Neighbor({ town, now, parcel }: { town: Town; now: number; parcel: Parcel }) {
+  return (
+    <>
+      <p>ほかのプレイヤーの{parcel.use ? landUseNames[parcel.use] : "区画"}です</p>
+      {town.scenery ? neighborNotes(town.scenery, parcel, now).map((note) => <p key={note}>{note}</p>) : <p>今の様子を取得できません</p>}
+    </>
+  );
+}
+
+function neighborNotes(scenery: Scenery, parcel: Parcel, now: number): string[] {
+  if (parcel.use === "business") {
+    const { workshop, shop } = neighborFacilities(scenery, parcel.id);
+    const notes = [
+      workshop && (workshop === "working" ? "加工場で製造しています" : "加工場があります"),
+      shop && (shop === "stocked" ? "店舗に商品が並んでいます" : "店舗があります。棚は空です"),
+    ].filter((note) => note !== undefined);
+    return notes.length > 0 ? notes : ["まだ何もありません"];
+  }
+  const field = scenery.fields.find((f) => f.parcelId === parcel.id);
+  if (!field) return ["まだ畑はありません"];
+  if (!field.crop) return ["畑には何も植わっていません"];
+  return [`${cropNames[field.crop]}が${growth(field, now) < 1 ? "育っています" : "実っています"}`];
 }
 
 const useNotes: Record<LandUse, string> = { farmland: "畑を作れます", business: "加工場と店舗を設置できます" };

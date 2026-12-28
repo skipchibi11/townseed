@@ -1,4 +1,4 @@
-import type { CropId, Display, Field, GameTime, LandUse, Listing, Order, Planting, Run, Shop, Transaction, Workshop } from "./api";
+import type { CropId, Display, GameTime, LandUse, Listing, Order, Planting, Run, Scenery, Shop, Transaction, Workshop } from "./api";
 
 export const DAY = 24 * 60 * 60;
 
@@ -37,8 +37,10 @@ export function formatGameTime(seconds: number): string {
   return `${Math.floor(seconds / DAY) + 1}日目 ${pad(Math.floor(inDay / 3600))}:${pad(Math.floor((inDay % 3600) / 60))}`;
 }
 
+type Growth = Pick<Planting, "startedAt" | "maturesAt">;
+
 /** 成熟までの割合（0〜1）。成長が始まっていなければ0。 */
-export function growth(planting: Planting, now: number): number {
+export function growth(planting: Growth, now: number): number {
   return progress(planting.startedAt, planting.maturesAt, now);
 }
 
@@ -122,9 +124,10 @@ export function transactionName({ reason, amount }: Transaction): string {
   }
 }
 
-export type TileLook = "grass" | "sale" | "water" | "owned" | "business" | "other" | "soil" | "sprout" | "growing" | "mature";
+export type TileLook = "grass" | "sale" | "water" | "owned" | "business" | "soil" | "sprout" | "growing" | "mature";
 
-export function fieldLook(field: Field | undefined, now: number): TileLook {
+/** 畑の見た目。畑がなければ、何もない区画（owned）。 */
+export function fieldLook(field: { planting: Growth | null } | undefined, now: number): TileLook {
   if (!field) return "owned";
   if (!field.planting) return "soil";
   const progress = growth(field.planting, now);
@@ -146,5 +149,15 @@ export function facilitiesLook(workshop: Workshop | undefined, shop: Shop | unde
   return {
     ...(workshop && installed(workshop) && { workshop: workshop.run && isRunActive(workshop.run) ? "working" : "idle" }),
     ...(shop && installed(shop) && { shop: shop.displays.some(isDisplayActive) ? "stocked" : "empty" }),
+  };
+}
+
+/** ほかのプレイヤーの設備の見た目。 */
+export function neighborFacilities({ workshops, shops }: Scenery, parcelId: string): Facilities {
+  const workshop = workshops.find((w) => w.parcelId === parcelId);
+  const shop = shops.find((s) => s.parcelId === parcelId);
+  return {
+    ...(workshop && { workshop: workshop.working ? "working" : "idle" }),
+    ...(shop && { shop: shop.stocked ? "stocked" : "empty" }),
   };
 }

@@ -1,0 +1,108 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "farm.field_updated.v1",
+  "description": "畑の様子が変わった。全員の地図に見せるための、変わった後の状態",
+  "type": "object",
+  "required": [
+    "eventId",
+    "eventType",
+    "occurredAt",
+    "aggregateId",
+    "correlationId",
+    "data"
+  ],
+  "properties": {
+    "eventId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "eventType": {
+      "const": "farm.field_updated.v1"
+    },
+    "occurredAt": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "aggregateId": {
+      "type": "string"
+    },
+    "correlationId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "data": {
+      "type": "object",
+      "required": [
+        "fieldId",
+        "parcelId",
+        "crop",
+        "startedAt",
+        "maturesAt",
+        "version"
+      ],
+      "properties": {
+        "fieldId": {
+          "type": "string",
+          "description": "畑ID",
+          "format": "uuid"
+        },
+        "parcelId": {
+          "type": "string",
+          "description": "区画ID",
+          "format": "uuid"
+        },
+        "crop": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "育っている作物のID。なければnull",
+          "enum": [
+            "wheat",
+            "tomato",
+            "potato",
+            "carrot",
+            "strawberry",
+            null
+          ]
+        },
+        "startedAt": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "description": "成長を始めたゲーム内時間（起点からの秒数）。作物がなければnull"
+        },
+        "maturesAt": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "description": "成熟するゲーム内時間（起点からの秒数）。作物がなければnull"
+        },
+        "version": {
+          "type": "integer",
+          "description": "畑ごとに増える版。古い通知を見分けるために使う",
+          "minimum": 1
+        }
+      }
+    }
+  },
+  "examples": [
+    {
+      "eventId": "0199f6c2-0000-7000-8000-00000000000a",
+      "eventType": "farm.field_updated.v1",
+      "occurredAt": "2026-12-26T13:00:00Z",
+      "aggregateId": "0199f6c2-0000-7000-8000-000000000003",
+      "correlationId": "0199f6c2-0000-7000-8000-00000000000b",
+      "data": {
+        "fieldId": "0199f6c2-0000-7000-8000-000000000003",
+        "parcelId": "0199f6c2-0000-7000-8000-000000000001",
+        "crop": "wheat",
+        "startedAt": 86400,
+        "maturesAt": 518400,
+        "version": 2
+      }
+    }
+  ]
+}

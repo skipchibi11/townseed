@@ -24,10 +24,10 @@ func compose(args ...string) (string, error) {
 	return strings.TrimSpace(string(output)), nil
 }
 
-// TestMain は、すべてのテストが動かした後の口座と台帳、製造と販売の記録を照合する。
+// TestMain は、すべてのテストが動かした後の口座と台帳、製造と販売の記録、街の様子を照合する。
 func TestMain(m *testing.M) {
 	code := m.Run()
-	for name, check := range map[string]func() error{"ledger": checkLedger, "facilities": checkFacilities} {
+	for name, check := range map[string]func() error{"ledger": checkLedger, "facilities": checkFacilities, "scenery": checkScenery} {
 		if err := check(); err != nil {
 			fmt.Printf("FAIL: %s: %v\n", name, err)
 			code = 1
@@ -99,6 +99,43 @@ func checkFacilities() error {
 		}
 		if got[0] == "" || got[0] != got[1] {
 			return fmt.Errorf("%s:\n%s\n--- want ---\n%s", what, got[0], got[1])
+		}
+	}
+	return nil
+}
+
+// checkScenery は、Townが持つ街の様子が、担当サービスの今の状態に一致することを確かめる。
+func checkScenery() error {
+	for what, pair := range map[string][2]string{
+		"畑": {"farm", `SELECT f.parcel_id, p.crop, p.started_at, p.matures_at, f.version FROM fields f
+			LEFT JOIN plantings p ON p.field_id = f.id AND p.status = 'growing' ORDER BY 1`},
+		"加工場": {"production", `SELECT parcel_id, EXISTS (SELECT 1 FROM runs WHERE workshop_id = w.id AND status IN ('in_progress', 'storing')), version
+			FROM workshops w WHERE status IN ('paying', 'ready') ORDER BY 1`},
+		"店舗": {"shop", `SELECT parcel_id, EXISTS (SELECT 1 FROM displays WHERE shop_id = s.id AND status IN ('open', 'withdrawing')),
+			(SELECT count(*) FROM sales JOIN displays d ON d.id = display_id WHERE d.shop_id = s.id), version
+			FROM shops s WHERE status IN ('paying', 'ready') ORDER BY 1`},
+	} {
+		copied := map[string]string{
+			"畑":   "SELECT parcel_id, crop, started_at, matures_at, version FROM fields ORDER BY 1",
+			"加工場": "SELECT parcel_id, working, version FROM workshops ORDER BY 1",
+			"店舗":  "SELECT parcel_id, stocked, visits, version FROM shops ORDER BY 1",
+		}[what]
+		var want, got string
+		for range 50 { // 最後の通知が届くのを待つ
+			var err error
+			if want, err = psql(pair[0], pair[1]); err != nil {
+				return err
+			}
+			if got, err = psql("town", copied); err != nil {
+				return err
+			}
+			if got == want {
+				break
+			}
+			time.Sleep(200 * time.Millisecond)
+		}
+		if got == "" || got != want {
+			return fmt.Errorf("%s:\n%s\n--- want ---\n%s", what, got, want)
 		}
 	}
 	return nil

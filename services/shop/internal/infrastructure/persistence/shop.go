@@ -179,3 +179,15 @@ func (t transaction) SaveSale(ctx context.Context, s domain.Sale, requestedAt ti
 	_, err := t.tx.Exec(ctx, "UPDATE sales SET status = $2, requested_at = $3 WHERE id = $1", s.ID, s.Status, requestedAt)
 	return err
 }
+
+func (t transaction) RefreshShopView(ctx context.Context, id domain.ShopID, visits int64) (application.ShopView, error) {
+	view := application.ShopView{Shop: id}
+	err := t.tx.QueryRow(ctx, "UPDATE shops SET version = version + 1, visits = visits + $2 WHERE id = $1 RETURNING parcel_id::text, visits, version", id, visits).
+		Scan(&view.Parcel, &view.Visits, &view.Version)
+	if err != nil {
+		return view, err
+	}
+	// ロックを待つ間に変わった可能性があるため、ロックした後に読む
+	view.Stocked, err = t.exists(ctx, "SELECT 1 FROM displays WHERE shop_id = $1 AND status IN ('open', 'withdrawing')", id)
+	return view, err
+}

@@ -40,6 +40,8 @@ type Tx interface {
 	FindPlantingByKey(ctx context.Context, player domain.PlayerID, key string) (*domain.Planting, domain.FieldID, error)
 	AddPlanting(ctx context.Context, field domain.FieldID, planting domain.Planting, key string) error
 	SavePlanting(ctx context.Context, planting domain.Planting) error
+	// NextFieldVersion は、ロック済みの畑の版を1つ進めて返す。
+	NextFieldVersion(ctx context.Context, id domain.FieldID) (int64, error)
 	AppendEvent(ctx context.Context, event Event) error
 }
 
@@ -75,10 +77,34 @@ func (s *Service) CreateField(ctx context.Context, player domain.PlayerID, parce
 		if created, err = tx.AddField(ctx, domain.FieldID(uuid.NewV7().String()), parcelID); err != nil {
 			return err
 		}
-		field, err = tx.FindFieldByParcel(ctx, parcelID)
-		return err
+		if field, err = tx.FindFieldByParcel(ctx, parcelID); err != nil || !created {
+			return err
+		}
+		return s.announceField(ctx, tx, field)
 	})
 	return field, created, err
+}
+
+type fieldUpdatedData struct {
+	FieldID   domain.FieldID   `json:"fieldId"`
+	ParcelID  domain.ParcelID  `json:"parcelId"`
+	Crop      *domain.CropID   `json:"crop"`
+	StartedAt *domain.GameTime `json:"startedAt"`
+	MaturesAt *domain.GameTime `json:"maturesAt"`
+	Version   int64            `json:"version"`
+}
+
+// announceField は、全員の地図に見せる畑の様子を知らせる。畑はロック済みであること。
+func (s *Service) announceField(ctx context.Context, tx Tx, field domain.Field) error {
+	version, err := tx.NextFieldVersion(ctx, field.ID)
+	if err != nil {
+		return err
+	}
+	data := fieldUpdatedData{FieldID: field.ID, ParcelID: field.Parcel, Version: version}
+	if p := field.Current; p != nil && p.Status == domain.Growing {
+		data.Crop, data.StartedAt, data.MaturesAt = &p.Crop, &p.StartedAt, &p.MaturesAt
+	}
+	return tx.AppendEvent(ctx, newEvent(ctx, s.now(), "farm.field_updated.v1", string(field.ID), data))
 }
 
 type plantingRequestedData struct {
@@ -162,8 +188,11 @@ func (s *Service) Harvest(ctx context.Context, player domain.PlayerID, id domain
 		if err := tx.SavePlanting(ctx, planting); err != nil {
 			return err
 		}
-		return tx.AppendEvent(ctx, newEvent(ctx, s.now(), "farm.crop_harvested.v1", string(field.ID),
-			cropHarvestedData{planting.ID, player, crop.ID, crop.Produce, crop.Seeds}))
+		if err := tx.AppendEvent(ctx, newEvent(ctx, s.now(), "farm.crop_harvested.v1", string(field.ID),
+			cropHarvestedData{planting.ID, player, crop.ID, crop.Produce, crop.Seeds})); err != nil {
+			return err
+		}
+		return s.announceField(ctx, tx, field)
 	})
 	return planting, err
 }
@@ -227,15 +256,24 @@ func (s *Service) updatePlanting(ctx context.Context, tx Tx, id domain.PlantingI
 	if err != nil {
 		return err
 	}
-	if _, err := tx.LockField(ctx, fieldID); err != nil {
+	field, err := tx.LockField(ctx, fieldID)
+	if err != nil {
 		return err
 	}
 	planting, err := tx.FindPlanting(ctx, id)
 	if err != nil {
 		return err
 	}
+	before := planting.Status
 	if err := change(&planting); err != nil {
 		return err
 	}
-	return tx.SavePlanting(ctx, planting)
+	if err := tx.SavePlanting(ctx, planting); err != nil {
+		return err
+	}
+	if before == planting.Status || planting.Status != domain.Growing {
+		return nil // 外から見える様子は変わらない
+	}
+	field.Current = &planting
+	return s.announceField(ctx, tx, field)
 }

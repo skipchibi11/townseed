@@ -115,6 +115,15 @@ export type Shop = {
 /** 自分の店舗と、店舗の規則。dailyDemandは、街の客が1日に1つの棚から買う数の上限。 */
 export type Retail = { price: number; shelves: number; dailyDemand: number; shops: Shop[]; goods: Goods[] };
 
+/** 全員に見える街の様子。所有者、在庫、売り上げは含まない。 */
+export type Scenery = {
+  /** 作物がなければ、crop、startedAt、maturesAtはnull。 */
+  fields: { parcelId: string; crop: CropId | null; startedAt: number | null; maturesAt: number | null }[];
+  workshops: { parcelId: string; working: boolean }[];
+  /** visitsは、街の客が買い物に来た回数の合計。 */
+  shops: { parcelId: string; stocked: boolean; visits: number }[];
+};
+
 export class ApiError extends Error {
   readonly status: number;
   readonly code: string;
@@ -162,6 +171,7 @@ export function createApi(token: string) {
     },
     register: (displayName: string) => call<Player>("POST", "/player/v1/players", { displayName }),
     parcels: async () => (await call<{ parcels: Parcel[] }>("GET", "/land/v1/parcels")).parcels,
+    scenery: () => call<Scenery>("GET", "/town/v1/scenery"),
     stocks: async () => (await call<{ stocks: Stock[] }>("GET", "/inventory/v1/stocks")).stocks,
     crops: async () => (await call<{ crops: Crop[] }>("GET", "/farm/v1/crops")).crops,
     fields: () => call<{ gameTime: GameTime; fields: Field[] }>("GET", "/farm/v1/fields"),

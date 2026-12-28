@@ -22,8 +22,15 @@ export async function join(browser: Browser, name: string): Promise<Page> {
 
 type Area = { x: number; y: number; width: number; height: number };
 
-/** 自分の区画から最も近い販売中の区画を、地図の上でクリックする。その区画の地面の範囲を返す。 */
+/** 自分の区画から最も近い販売中の区画を選ぶ。その区画の地面の範囲を返す。 */
 export async function selectParcelForSale(page: Page): Promise<Area> {
+  const area = await selectParcel(page, (p) => p.price !== null);
+  await expect(page.getByText("運営が販売している区画です")).toBeVisible();
+  return area;
+}
+
+/** 条件に合う、自分の区画から最も近い区画を、地図の上でクリックする。その区画の地面の範囲を返す。 */
+export async function selectParcel(page: Page, matches: (parcel: Parcel) => boolean): Promise<Area> {
   // 最初は自分の区画が中央に、3倍で表示される。等倍まで縮小しても中央は変わらない
   for (let i = 0; i < 2; i++) await page.getByRole("button", { name: "縮小" }).click();
   const response = await page.waitForResponse((r) => r.url().endsWith("/api/land/v1/parcels") && r.ok());
@@ -31,7 +38,7 @@ export async function selectParcelForSale(page: Page): Promise<Area> {
   const mine = parcels.find((p) => p.ownership === "mine")!;
   const home = toView(mine.x, mine.y);
   const offsets = parcels
-    .filter((p) => p.price !== null)
+    .filter(matches)
     .map((p) => toView(p.x, p.y))
     .map(({ u, v }) => ({ x: ((u - home.u - (v - home.v)) * TILE_W) / 2, y: ((u - home.u + (v - home.v)) * TILE_H) / 2 }));
   const nearest = offsets.sort((a, b) => Math.hypot(a.x, a.y) - Math.hypot(b.x, b.y))[0]!;
@@ -39,7 +46,6 @@ export async function selectParcelForSale(page: Page): Promise<Area> {
   const x = map.x + map.width / 2 + nearest.x;
   const y = map.y + map.height / 2 + nearest.y;
   await page.mouse.click(x, y);
-  await expect(page.getByText("運営が販売している区画です")).toBeVisible();
   // 選択中の矢印の動きを絵の変化と取り違えないよう、矢印のある上側は含めない
   return { x: x - TILE_W / 2, y: y - TILE_H / 2, width: TILE_W, height: TILE_H };
 }

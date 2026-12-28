@@ -30,9 +30,18 @@ test("作物ごとに、成長の段階と収穫時の絵が異なる", () => {
 });
 
 test("どの絵も枠からはみ出さない", () => {
-  for (const look of ["grass", "sale", "water", "owned", "other"] as const) {
+  for (const look of ["grass", "sale", "water", "owned"] as const) {
     for (let variant = 0; variant < 16; variant++) paint(look, undefined, variant);
   }
+});
+
+test("自分の区画だけに、枠からはみ出さない柵を描く", () => {
+  for (const look of ["owned", "soil", "mature"] as const) {
+    const mine = record(`${look} mine`, (dots) => paintTile(dots, look, "carrot", 0, true));
+    expect(mine).not.toBe(paint(look, "carrot"));
+  }
+  const business = (mine: boolean) => record(`business ${mine}`, (dots) => paintBusiness(dots, { workshop: "idle" }, mine));
+  expect(business(true)).not.toBe(business(false));
 });
 
 test("商工業地は、設備の組み合わせと状態ごとに絵が異なり、枠からはみ出さない", () => {

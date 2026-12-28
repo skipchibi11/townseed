@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import type { Account, Api, Player } from "./api";
-import { advance, facilitiesLook, fieldLook, formatGameTime, formatMoney } from "./game";
+import { advance, facilitiesLook, fieldLook, formatGameTime, formatMoney, neighborFacilities } from "./game";
 import { HistoryPanel } from "./HistoryPanel";
 import { MarketPanel } from "./MarketPanel";
 import { ParcelPanel } from "./ParcelPanel";
@@ -27,11 +27,19 @@ export function TownView({ api, player, onLogout }: Props) {
 
   const now = town ? advance(town.gameTime, Math.max(0, clock - town.receivedAt)) : 0;
   const parcels = town?.parcels;
+  // 自分の区画には自分のデータを、ほかのプレイヤーの区画には全員に見える様子を使う
+  const others = new Map((parcels ?? []).filter((p) => p.ownership === "other").map((p) => [p.id, p]));
   // 時刻が進んでも、見た目が変わらなければ地図を描き直さない
-  const looks = JSON.stringify((town?.fields ?? []).map((f) => [f.parcelId, fieldLook(f, now), f.planting?.crop]));
+  const looks = JSON.stringify([
+    ...(town?.fields ?? []).map((f) => [f.parcelId, fieldLook(f, now), f.planting?.crop]),
+    ...(town?.scenery?.fields ?? [])
+      .filter((f) => others.has(f.parcelId))
+      .map((f) => [f.parcelId, fieldLook({ planting: f.crop && f }, now), f.crop ?? undefined]),
+  ]);
   const facilities = JSON.stringify(
     (town?.parcels ?? []).flatMap(({ id, ownership, use }) => {
-      if (ownership !== "mine" || use !== "business") return [];
+      if (use !== "business") return [];
+      if (ownership !== "mine") return town?.scenery ? [[id, neighborFacilities(town.scenery, id)]] : [];
       const workshop = town?.production?.workshops.find((w) => w.parcelId === id);
       const shop = town?.retail?.shops.find((s) => s.parcelId === id);
       return [[id, facilitiesLook(workshop, shop)]];
@@ -43,21 +51,25 @@ export function TownView({ api, player, onLogout }: Props) {
     const businesses = new Map(JSON.parse(facilities) as [string, Tile["facilities"]][]);
     return (parcels ?? []).map(({ id, x, y, terrain, ownership, use, price }) => {
       if (terrain === "water") return { id, x, y, look: "water" };
-      if (ownership === "mine" && use === "business") return { id, x, y, look: "business", facilities: businesses.get(id) };
-      if (ownership === "mine") return { id, x, y, look: "owned", ...fields.get(id) };
-      if (ownership === "other") return { id, x, y, look: "other" };
-      return { id, x, y, look: price === null ? "grass" : "sale" };
+      if (ownership === "none") return { id, x, y, look: price === null ? "grass" : "sale" };
+      const mine = ownership === "mine";
+      if (use === "business") return { id, x, y, mine, look: "business", facilities: businesses.get(id) };
+      return { id, x, y, mine, look: "owned", ...fields.get(id) };
     });
   }, [parcels, looks, facilities]);
 
   // 店舗が見つからない間は、出入りする住民を描かないだけにする
-  const sales = JSON.stringify(
-    (town?.retail?.shops ?? []).flatMap(({ id, parcelId, status, displays }) => {
+  const sales = JSON.stringify([
+    ...(town?.retail?.shops ?? []).flatMap(({ id, parcelId, status, displays }) => {
       const parcel = town?.parcels.find((p) => p.id === parcelId);
       if (!parcel || (status !== "paying" && status !== "ready")) return [];
       return [{ id, x: parcel.x, y: parcel.y, sold: Object.fromEntries(displays.map((d) => [d.id, d.quantity - d.remaining])) }];
     }),
-  );
+    ...(town?.scenery?.shops ?? []).flatMap(({ parcelId, visits }) => {
+      const parcel = others.get(parcelId);
+      return parcel ? [{ id: parcelId, x: parcel.x, y: parcel.y, sold: { visits } }] : [];
+    }),
+  ]);
   const shops = useMemo(() => JSON.parse(sales) as MapShop[], [sales]);
 
   if (!town) return <p role="status">{offline ? "サーバーに接続できません。再接続しています" : "街を読み込んでいます"}</p>;

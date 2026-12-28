@@ -1,0 +1,77 @@
+// Package application は、各サービスから届いた様子を集め、全員に見せる街の様子にまとめる。
+package application
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+)
+
+// Field は畑の様子。作物がなければ、Crop、StartedAt、MaturesAtはnil。時刻はゲーム内の起点からの秒数。
+type Field struct {
+	Parcel    string  `json:"parcelId"`
+	Crop      *string `json:"crop"`
+	StartedAt *int64  `json:"startedAt"`
+	MaturesAt *int64  `json:"maturesAt"`
+	Version   int64   `json:"version"`
+}
+
+// Workshop は加工場の様子。
+type Workshop struct {
+	Parcel  string `json:"parcelId"`
+	Working bool   `json:"working"`
+	Version int64  `json:"version"`
+}
+
+// Shop は店舗の様子。
+type Shop struct {
+	Parcel  string `json:"parcelId"`
+	Stocked bool   `json:"stocked"`
+	Visits  int64  `json:"visits"` // 街の客が買い物に来た回数の合計
+	Version int64  `json:"version"`
+}
+
+// Scenery は街の様子。
+type Scenery struct {
+	Fields    []Field
+	Workshops []Workshop
+	Shops     []Shop
+}
+
+// Store は街の様子を保存する。Saveは、保存済みの版より新しいときだけ上書きする。
+type Store interface {
+	SaveField(ctx context.Context, field Field) error
+	SaveWorkshop(ctx context.Context, workshop Workshop) error
+	SaveShop(ctx context.Context, shop Shop) error
+	Scenery(ctx context.Context) (Scenery, error)
+}
+
+type Service struct{ store Store }
+
+func NewService(store Store) *Service { return &Service{store} }
+
+func (s *Service) Scenery(ctx context.Context) (Scenery, error) { return s.store.Scenery(ctx) }
+
+// HandleEvent は、設備の様子の変更を保存する。関係のない種類は無視する。
+func (s *Service) HandleEvent(ctx context.Context, event InboundEvent) error {
+	switch event.Type {
+	case "farm.field_updated.v1":
+		return save(ctx, event, s.store.SaveField, func(f Field) int64 { return f.Version })
+	case "production.workshop_updated.v1":
+		return save(ctx, event, s.store.SaveWorkshop, func(w Workshop) int64 { return w.Version })
+	case "shop.shop_updated.v1":
+		return save(ctx, event, s.store.SaveShop, func(s Shop) int64 { return s.Version })
+	}
+	return nil
+}
+
+func save[T any](ctx context.Context, event InboundEvent, store func(context.Context, T) error, version func(T) int64) error {
+	var data T
+	if err := json.Unmarshal(event.Data, &data); err != nil {
+		return err
+	}
+	if version(data) < 1 {
+		return errors.New("version is invalid")
+	}
+	return store(ctx, data)
+}

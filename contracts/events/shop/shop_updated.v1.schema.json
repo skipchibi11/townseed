@@ -1,0 +1,86 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "shop.shop_updated.v1",
+  "description": "店舗の様子が変わった。全員の地図に見せるための、変わった後の状態。売れた品目、数、代金は含めない",
+  "type": "object",
+  "required": [
+    "eventId",
+    "eventType",
+    "occurredAt",
+    "aggregateId",
+    "correlationId",
+    "data"
+  ],
+  "properties": {
+    "eventId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "eventType": {
+      "const": "shop.shop_updated.v1"
+    },
+    "occurredAt": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "aggregateId": {
+      "type": "string"
+    },
+    "correlationId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "data": {
+      "type": "object",
+      "required": [
+        "shopId",
+        "parcelId",
+        "stocked",
+        "visits",
+        "version"
+      ],
+      "properties": {
+        "shopId": {
+          "type": "string",
+          "description": "店舗ID",
+          "format": "uuid"
+        },
+        "parcelId": {
+          "type": "string",
+          "description": "区画ID",
+          "format": "uuid"
+        },
+        "stocked": {
+          "type": "boolean",
+          "description": "棚に商品があるか"
+        },
+        "visits": {
+          "type": "integer",
+          "description": "街の客が買い物に来た回数の合計",
+          "minimum": 0
+        },
+        "version": {
+          "type": "integer",
+          "description": "店舗ごとに増える版。古い通知を見分けるために使う",
+          "minimum": 1
+        }
+      }
+    }
+  },
+  "examples": [
+    {
+      "eventId": "0199f6c2-0000-7000-8000-00000000000a",
+      "eventType": "shop.shop_updated.v1",
+      "occurredAt": "2026-12-26T13:00:00Z",
+      "aggregateId": "0199f6c2-0000-7000-8000-000000000003",
+      "correlationId": "0199f6c2-0000-7000-8000-00000000000b",
+      "data": {
+        "shopId": "0199f6c2-0000-7000-8000-000000000003",
+        "parcelId": "0199f6c2-0000-7000-8000-000000000001",
+        "stocked": true,
+        "visits": 4,
+        "version": 6
+      }
+    }
+  ]
+}

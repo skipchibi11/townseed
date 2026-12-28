@@ -2,7 +2,7 @@
 
 ## 全体構成
 
-Phase 3までの構成。図のサービスはすべて実装済みである。
+Phase 4の途中までの構成。図のサービスはすべて実装済みである。
 
 ```mermaid
 flowchart TB
@@ -27,10 +27,14 @@ flowchart TB
         Production
         Shop
     end
+    subgraph P4["Phase 4"]
+        Town
+    end
 
     Route --> P1
     Route --> P2
     Route --> P3
+    Route --> P4
 
     Player --- PlayerDB[(player)]
     Land --- LandDB[(land)]
@@ -39,11 +43,13 @@ flowchart TB
     Market --- MarketDB[(market)]
     Production --- ProductionDB[(production)]
     Shop --- ShopDB[(shop)]
+    Town --- TownDB[(town)]
     Wallet --- WalletDB[(wallet)]
 
     P1 <-->|イベント| PubSub{{"Pub/Sub"}}
     P2 <-->|イベント| PubSub
     P3 <-->|イベント| PubSub
+    PubSub -->|イベント| P4
 ```
 
 BFFは設けず、画面が複数サービスの結果をまとめる。呼び出しが増えて問題になった時点で再検討する。
@@ -68,7 +74,7 @@ flowchart LR
 | 他サービスへの事実の通知、サービスをまたぐ処理 | Pub/Subのイベント |
 | サービス間の同期呼び出し | 原則使わない。最新の値が必要で、相手の停止時に失敗してよい場合だけ使う |
 
-イベントは少なくとも1回届く前提とし、送信側はOutbox、受信側は `eventId` による重複排除を使う（[ADR 0005](../adr/0005-outbox-and-saga.md)）。
+イベントは少なくとも1回届く前提とし、送信側はOutbox、受信側は `eventId` による重複排除を使う。版付きで状態を受け取るだけのTownは、版の比較で重複を防ぐ（[ADR 0005](../adr/0005-outbox-and-saga.md)）。
 
 ## 主要なシーケンス
 

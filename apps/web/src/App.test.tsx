@@ -8,7 +8,7 @@ import type { Tile } from "./TownMap";
 vi.mock("./TownMap", () => ({
   TownMap: ({ tiles, shops, onSelect }: { tiles: Tile[]; shops: MapShop[]; onSelect: (id: string) => void }) => (
     <>
-      {tiles.map((tile) => <button key={tile.id} type="button" onClick={() => onSelect(tile.id)}>{`地図 ${tile.id} ${tile.look}`}</button>)}
+      {tiles.map((tile) => <button key={tile.id} type="button" onClick={() => onSelect(tile.id)}>{[`地図 ${tile.id} ${tile.look}`, tile.crop, tile.facilities?.workshop, tile.facilities?.shop, tile.look !== "sale" && !tile.mine && "他"].filter(Boolean).join(" ")}</button>)}
       <output>{JSON.stringify(shops)}</output>
     </>
   ),
@@ -42,6 +42,7 @@ beforeEach(() => {
     }),
     "GET /api/shop/v1/shops": () => ({ body: { gameTime: { seconds: 0, rate: 24 }, price: 200, shelves: 3, dailyDemand: 5, shops: [] } }),
     "GET /api/shop/v1/goods": () => ({ body: { goods: [{ item: "flour", basePrice: 22 }, { item: "bread", basePrice: 40 }] } }),
+    "GET /api/town/v1/scenery": () => ({ body: { fields: [], workshops: [], shops: [] } }),
     "GET /api/farm/v1/crops": () => ({
       body: { crops: [{ id: "wheat", growthDays: 5, produce: 9, seeds: 1 }, { id: "tomato", growthDays: 4, produce: 7, seeds: 1 }] },
     }),
@@ -469,4 +470,60 @@ test("使える店舗だけを、場所と売れた数とともに地図へ渡�
   await openTown();
 
   expect(JSON.parse(document.querySelector("output")!.textContent!)).toEqual([{ id: "open", x: 9, y: 0, sold: { d: 5 } }]);
+});
+
+test("ほかのプレイヤーの区画を、畑と設備の様子どおりに地図と文で示す", async () => {
+  const other = { ...land, ownership: "other", use: "farmland" };
+  const shops = { stocked: true, visits: 3 };
+  routes["GET /api/land/v1/parcels"] = () => ({
+    body: {
+      parcels: [
+        { ...land, id: "mine", ownership: "mine", use: "farmland" },
+        { ...other, id: "bare" }, { ...other, id: "soil" }, { ...other, id: "young" }, { ...other, id: "ripe" },
+        { ...other, id: "empty", use: "business" }, { ...other, id: "busy", x: 9, y: 4, use: "business" },
+      ],
+    },
+  });
+  routes["GET /api/farm/v1/fields"] = () => ({
+    body: { gameTime: { seconds: 86400, rate: 24 }, fields: [{ id: "field", parcelId: "mine", planting: null }] },
+  });
+  routes["GET /api/town/v1/scenery"] = () => ({
+    body: {
+      fields: [
+        { parcelId: "mine", crop: "tomato", startedAt: 0, maturesAt: 1 }, // 遅れて届く自分の様子は使わない
+        { parcelId: "soil", crop: null, startedAt: null, maturesAt: null },
+        { parcelId: "young", crop: "carrot", startedAt: 86400, maturesAt: 3 * 86400 },
+        { parcelId: "ripe", crop: "wheat", startedAt: 0, maturesAt: 86400 },
+      ],
+      workshops: [{ parcelId: "busy", working: true }],
+      shops: [{ parcelId: "busy", ...shops }],
+    },
+  });
+  await openTown();
+
+  expect(button("地図 mine soil")).toBeTruthy();
+  for (const [tile, ...notes] of [
+    ["bare owned", "ほかのプレイヤーの農地です", "まだ畑はありません"],
+    ["soil soil", "畑には何も植わっていません"],
+    ["young sprout carrot", "ニンジンが育っています"],
+    ["ripe mature wheat", "小麦が実っています"],
+    ["empty business", "ほかのプレイヤーの商工業地です", "まだ何もありません"],
+    ["busy business working stocked", "加工場で製造しています", "店舗に商品が並んでいます"],
+  ]) {
+    fireEvent.click(button(`地図 ${tile} 他`));
+    for (const note of notes) expect(screen.getByText(note)).toBeTruthy();
+  }
+  expect(JSON.parse(document.querySelector("output")!.textContent!)).toEqual([{ id: "busy", x: 9, y: 4, sold: { visits: 3 } }]);
+});
+
+test("Townに接続できなくても、農園は操作でき、ほかの区画は用途だけで描く", async () => {
+  routes["GET /api/land/v1/parcels"] = () => ({
+    body: { parcels: [{ ...land, id: "parcel", ownership: "mine", use: "farmland" }, { ...land, id: "next", ownership: "other", use: "business" }] },
+  });
+  routes["GET /api/town/v1/scenery"] = () => ({ status: 503, body: null });
+  await openTown();
+
+  expect(button("小麦を植える").disabled).toBe(false);
+  fireEvent.click(button("地図 next business 他"));
+  expect(screen.getByText("今の様子を取得できません")).toBeTruthy();
 });

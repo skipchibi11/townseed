@@ -186,13 +186,6 @@ const duck = [
   "..yyyyy...",
 ];
 
-const roofs = [
-  ["#ff9c86", "#e8705c", "#a84848"],
-  ["#8fc4ea", "#5f98cf", "#3f6797"],
-  ["#ffc978", "#ee9f4c", "#b06a34"],
-  ["#c9a8e8", "#a27fcb", "#6d5494"],
-] as const;
-
 /** 座標から決まる0〜15の値。同じマスはいつも同じ絵になる。 */
 export function tileVariant(x: number, y: number): number {
   let hash = Math.imul(x + 1, 0x9e3779b1) ^ Math.imul(y + 1, 0x85ebca6b);
@@ -205,8 +198,8 @@ export function flowersOnly(variant: number): number {
   return 6 + (variant % 4);
 }
 
-/** 地面の上の物。地面は、人が手前のマスに隠れないよう、paintGroundで別に描く。 */
-export function paintTile(c: Dots, look: Exclude<TileLook, "business">, crop: CropId | undefined, variant: number) {
+/** 地面の上の物。自分の区画（mine）は柵で囲む。地面は、人が手前のマスに隠れないよう、paintGroundで別に描く。 */
+export function paintTile(c: Dots, look: Exclude<TileLook, "business">, crop: CropId | undefined, variant: number, mine = false) {
   if (look === "water") return paintWater(c, variant);
   if (look === "grass") return paintMeadow(c, variant);
   if (look === "sale") {
@@ -214,9 +207,8 @@ export function paintTile(c: Dots, look: Exclude<TileLook, "business">, crop: Cr
     stamp(c, saleSign, CX, TILE_TOP + 29); // 木と重ならないよう、手前の角に立てる
     return;
   }
-  if (look === "other") return paintHouse(c, variant);
 
-  fence(c);
+  if (mine) fence(c);
   if (look === "owned") {
     stamp(c, signpost, CX, TILE_TOP + 20);
     flower(c, 16, TILE_TOP + 17, "#ffffff");
@@ -300,8 +292,8 @@ export function paintLamp(c: Dots) {
   dot(c, "#4d5f57", x - 1, y - 34, 2, 2);
 }
 
-/** 自分の商工業地。加工場は左、店舗は右に置き、空いている側は石畳のまま残す。 */
-export function paintBusiness(c: Dots, { workshop, shop }: Facilities) {
+/** 商工業地。加工場は左、店舗は右に置き、空いている側は石畳のまま残す。 */
+export function paintBusiness(c: Dots, { workshop, shop }: Facilities, mine = false) {
   for (let row = 2; row < TILE_H - 2; row++) {
     const half = halfWidth(row) - 4;
     dot(c, "#d8cdb8", CX - half, TILE_TOP + row, half * 2);
@@ -310,7 +302,7 @@ export function paintBusiness(c: Dots, { workshop, shop }: Facilities) {
       if ((x + row * 2) % 16 < 2 || (x - row * 2 + 128) % 16 < 2) dot(c, "#c2b59c", x, TILE_TOP + row);
     }
   }
-  fence(c);
+  if (mine) fence(c);
   if (workshop) paintWorkshop(c, 18, workshop === "working");
   if (shop) paintShop(c, 46, shop === "stocked");
 }
@@ -514,51 +506,6 @@ function paintMeadow(c: Dots, variant: number) {
     disc(c, "#dfe3e4", 30, TILE_TOP + 12, 2);
     flower(c, 41, TILE_TOP + 19, "#ffffff");
   }
-}
-
-function paintHouse(c: Dots, variant: number) {
-  const base = TILE_TOP + 27;
-  for (let d = 0; d < 17; d++) {
-    const y = base - Math.floor(d / 2);
-    dot(c, "#6fb552", CX - 1 - d, y, 1, 2);
-    dot(c, "#6fb552", CX + d, y, 1, 2);
-    dot(c, "#fff3d6", CX - 1 - d, y - 14, 1, 14);
-    dot(c, "#e9cfa4", CX + d, y - 14, 1, 14);
-    dot(c, "#b48a62", CX - 1 - d, y - 2, 1, 2);
-    dot(c, "#94704f", CX + d, y - 2, 1, 2);
-  }
-  // 左の壁に窓、右の壁に扉
-  for (let i = 0; i < 7; i++) {
-    const y = base - 11 - Math.floor((5 + i) / 2);
-    dot(c, "#8a5a3a", CX - 6 - i, y, 1, 7);
-    if (i > 0 && i < 6 && i !== 3) dot(c, "#ffe48a", CX - 6 - i, y + 1, 1, 5);
-  }
-  for (let i = 0; i < 7; i++) {
-    const y = base - Math.floor((5 + i) / 2);
-    dot(c, "#6e4a30", CX + 5 + i, y - 10, 1, 10);
-    if (i > 0 && i < 6) dot(c, "#b5764a", CX + 5 + i, y - 9, 1, 9);
-  }
-  dot(c, "#ffd95c", CX + 10, base - 8);
-
-  dot(c, "#8f5b4c", CX + 8, base - 34, 6, 14);
-  dot(c, "#c98873", CX + 8, base - 34, 3, 14);
-  dot(c, "#fff3d6", CX + 7, base - 36, 8, 3);
-
-  const [light, mid, dark] = roofs[variant % roofs.length]!;
-  const reach = 21;
-  const front = base - 11;
-  const apex = front - 24;
-  for (let d = 0; d < reach; d++) {
-    const top = apex + Math.round(((front - reach / 2 - apex) * d) / reach);
-    const bottom = front - Math.floor(d / 2);
-    for (let y = top; y <= bottom; y++) {
-      const line = (y + Math.floor(d / 2) - apex) % 5 === 4 || y === bottom;
-      dot(c, line ? mid : light, CX - 1 - d, y);
-      dot(c, line ? dark : mid, CX + d, y);
-    }
-  }
-  flower(c, 12, TILE_TOP + 18, "#ffa6bf");
-  flower(c, 52, TILE_TOP + 18, "#ffd95c");
 }
 
 /** 自分の区画の目印。奥の2辺に柵を立てる。 */

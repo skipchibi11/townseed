@@ -4,7 +4,8 @@ import type { Facilities, TileLook } from "./game";
 import type { MapShop } from "./residents";
 import type { TownScene } from "./TownScene";
 
-export type Tile = { id: string; x: number; y: number; look: TileLook; crop?: CropId; facilities?: Facilities };
+/** mineは、自分の区画か。 */
+export type Tile = { id: string; x: number; y: number; look: TileLook; mine?: boolean; crop?: CropId; facilities?: Facilities };
 
 type Props = { tiles: Tile[]; shops: MapShop[]; selected: string | null; onSelect: (id: string) => void };
 

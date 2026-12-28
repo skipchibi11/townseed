@@ -154,3 +154,15 @@ func (t transaction) SaveRun(ctx context.Context, r domain.Run, requestedAt time
 		r.ID, r.Status, r.RejectReason, r.StartedAt, r.CompletesAt, requestedAt)
 	return err
 }
+
+func (t transaction) RefreshWorkshopView(ctx context.Context, id domain.WorkshopID) (application.WorkshopView, error) {
+	view := application.WorkshopView{Workshop: id}
+	err := t.tx.QueryRow(ctx, "UPDATE workshops SET version = version + 1 WHERE id = $1 RETURNING parcel_id::text, version", id).
+		Scan(&view.Parcel, &view.Version)
+	if err != nil {
+		return view, err
+	}
+	// ロックを待つ間に変わった可能性があるため、ロックした後に読む
+	err = t.tx.QueryRow(ctx, "SELECT EXISTS (SELECT 1 FROM runs WHERE workshop_id = $1 AND status IN ('in_progress', 'storing'))", id).Scan(&view.Working)
+	return view, err
+}

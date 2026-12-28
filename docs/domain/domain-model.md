@@ -368,3 +368,11 @@ stateDiagram-v2
 | `inventory.receipt_completed` | Inventory | 在庫に入庫した |
 | `inventory.reserved_issue_completed` | Inventory | 引当済みの在庫を出庫した |
 | `wallet.payout_completed` | Wallet | 運営の口座からプレイヤーへ支払った |
+
+## ドメインイベント（Phase 4、実装済みの分）
+
+| イベント | 発行元 | 受信側の処理 |
+|---|---|---|
+| `farm.field_updated` | Farm | 畑の作成、成長の開始、収穫のたびに、Townが畑の様子を更新する |
+| `production.workshop_updated` | Production | 加工場が使えるようになった時と、製造の開始、完了のたびに、Townが加工場の様子を更新する |
+| `shop.shop_updated` | Shop | 店舗が使えるようになった時と、陳列の開始、終了、販売のたびに、Townが店舗の様子を更新する |

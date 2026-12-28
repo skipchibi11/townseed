@@ -2,7 +2,7 @@
 
 矢印は情報の流れ（上流から下流）を表す。「将来像」の関係は見通しであり、着手時に見直す。
 
-## 現在（Phase 3まで）
+## 現在（Phase 4の途中）
 
 ```mermaid
 flowchart LR
@@ -21,6 +21,9 @@ flowchart LR
     Land -->|land.parcel_owner_changed| Shop
     Shop <-->|"設置代の支払い、売り上げ"| Wallet
     Shop <-->|"加工品の引当、出庫"| Inventory
+    Farm -->|"畑の様子"| Town
+    Production -->|"加工場の様子"| Town
+    Shop -->|"店舗の様子"| Town
 ```
 
 ## 将来像
@@ -84,6 +87,7 @@ flowchart LR
 | Production → Inventory、Wallet | 顧客・供給者 | Productionは設置を汎用的な確保と支払いに、製造を汎用的な出庫と入庫に変換する |
 | Shop → Inventory、Wallet | 顧客・供給者 | Shopは陳列を汎用的な引当に、街の客への販売を引当からの出庫と運営からの支払いに変換する（[ADR 0012](../adr/0012-shop-sales.md)） |
 | Market → Inventory、Wallet | 顧客・供給者 | Marketが必要とする操作を、InventoryとWalletが汎用的な引当・確保として提供する |
+| Farm、Production、Shop → Town | 公表された言語 | 外から見える様子だけを知らせる。Townは、作物やレシピの規則を持たない（[ADR 0014](../adr/0014-town-scenery.md)） |
 | 各コンテキスト → Economy、News | 公表された言語 | 受信専用とし、元のコンテキストに影響を与えない |
 
 ## 境界の判断

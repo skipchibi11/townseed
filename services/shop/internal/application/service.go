@@ -73,6 +73,8 @@ type Tx interface {
 	// SaveSale は状態と、最後に依頼した時刻を保存する。
 	SaveSale(ctx context.Context, sale domain.Sale, requestedAt time.Time) error
 
+	// RefreshShopView は、店舗をロックして版を1つ進め、買い物の回数を加えて、外から見える様子を返す。
+	RefreshShopView(ctx context.Context, id domain.ShopID, visits int64) (ShopView, error)
 	AppendEvent(ctx context.Context, event Event) error
 }
 
@@ -80,6 +82,15 @@ type Tx interface {
 type ShopState struct {
 	Shop     domain.Shop
 	Displays []domain.Display
+}
+
+// ShopView は、全員の地図に見せる店舗の様子。売れた品目、数、代金は含めない。
+type ShopView struct {
+	Shop    domain.ShopID   `json:"shopId"`
+	Parcel  domain.ParcelID `json:"parcelId"`
+	Stocked bool            `json:"stocked"`
+	Visits  int64           `json:"visits"` // 街の客が買い物に来た回数の合計
+	Version int64           `json:"version"`
 }
 
 type Service struct {
@@ -199,7 +210,9 @@ func (s *Service) ReceiveVisitors(ctx context.Context) (int, error) {
 		if err != nil {
 			return 0, err
 		}
+		visits := map[domain.ShopID]int64{}
 		for _, display := range displays {
+			visits[display.Shop]++
 			sale, err := display.Visit(domain.SaleID(uuid.NewV7().String()), today)
 			if err != nil {
 				return 0, err
@@ -214,7 +227,7 @@ func (s *Service) ReceiveVisitors(ctx context.Context) (int, error) {
 				return 0, err
 			}
 		}
-		return len(displays), nil
+		return len(displays), s.announceShops(ctx, tx, visits)
 	})
 }
 

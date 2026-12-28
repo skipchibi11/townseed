@@ -1,0 +1,79 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "production.workshop_updated.v1",
+  "description": "加工場の様子が変わった。全員の地図に見せるための、変わった後の状態",
+  "type": "object",
+  "required": [
+    "eventId",
+    "eventType",
+    "occurredAt",
+    "aggregateId",
+    "correlationId",
+    "data"
+  ],
+  "properties": {
+    "eventId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "eventType": {
+      "const": "production.workshop_updated.v1"
+    },
+    "occurredAt": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "aggregateId": {
+      "type": "string"
+    },
+    "correlationId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "data": {
+      "type": "object",
+      "required": [
+        "workshopId",
+        "parcelId",
+        "working",
+        "version"
+      ],
+      "properties": {
+        "workshopId": {
+          "type": "string",
+          "description": "加工場ID",
+          "format": "uuid"
+        },
+        "parcelId": {
+          "type": "string",
+          "description": "区画ID",
+          "format": "uuid"
+        },
+        "working": {
+          "type": "boolean",
+          "description": "製造しているか"
+        },
+        "version": {
+          "type": "integer",
+          "description": "加工場ごとに増える版。古い通知を見分けるために使う",
+          "minimum": 1
+        }
+      }
+    }
+  },
+  "examples": [
+    {
+      "eventId": "0199f6c2-0000-7000-8000-00000000000a",
+      "eventType": "production.workshop_updated.v1",
+      "occurredAt": "2026-12-26T13:00:00Z",
+      "aggregateId": "0199f6c2-0000-7000-8000-000000000003",
+      "correlationId": "0199f6c2-0000-7000-8000-00000000000b",
+      "data": {
+        "workshopId": "0199f6c2-0000-7000-8000-000000000003",
+        "parcelId": "0199f6c2-0000-7000-8000-000000000001",
+        "working": true,
+        "version": 2
+      }
+    }
+  ]
+}

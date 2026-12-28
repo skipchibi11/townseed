@@ -14,6 +14,7 @@ func TestEventContracts(t *testing.T) {
 		"land/parcel_owner_changed": &parcelOwnerChangedData{},
 		"farm/planting_requested":   &plantingRequestedData{},
 		"farm/crop_harvested":       &cropHarvestedData{},
+		"farm/field_updated":        &fieldUpdatedData{},
 		"inventory/seed_consumed":   &seedResultData{},
 		"inventory/seed_rejected":   &seedResultData{},
 	} {

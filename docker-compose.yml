@@ -31,6 +31,7 @@ services:
       MARKET_DB_PASSWORD: ${MARKET_DB_PASSWORD:?run make init}
       PRODUCTION_DB_PASSWORD: ${PRODUCTION_DB_PASSWORD:?run make init}
       SHOP_DB_PASSWORD: ${SHOP_DB_PASSWORD:?run make init}
+      TOWN_DB_PASSWORD: ${TOWN_DB_PASSWORD:?run make init}
     ports:
       - "127.0.0.1:${POSTGRES_PORT:-5432}:5432"
     volumes:
@@ -138,6 +139,15 @@ services:
       GAME_TIME_RATE: ${GAME_TIME_RATE:?run make init}
     ports:
       - "127.0.0.1:${SHOP_PORT:-8089}:8080"
+
+  town:
+    <<: *service
+    build: ./services/town
+    environment:
+      <<: *service-environment
+      DATABASE_URL: postgres://town:${TOWN_DB_PASSWORD:?run make init}@postgres:5432/town?sslmode=disable
+    ports:
+      - "127.0.0.1:${TOWN_PORT:-8091}:8080"
 
 volumes:
   postgres-data:

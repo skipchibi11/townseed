@@ -18,7 +18,7 @@ const GROUND = -1000; // 地面は、すべての物と人より先に描く
 // 人口はまだ決まらないため、最初の人口と同じ人数にする（docs/requirements.md のPhase 4の仕様）
 const RESIDENTS = 20;
 const MAX_STEP_MS = 100; // 画面を離れていた間の分を、まとめて動かさない
-const scenery = new Set<TileLook>(["grass", "sale", "water", "other"]); // 自分の区画ではないマス
+const unowned = new Set<TileLook>(["grass", "sale", "water"]); // 所有者のいないマス
 
 export class TownScene extends Phaser.Scene {
   private sprites = new Map<string, Phaser.GameObjects.Image>();
@@ -89,11 +89,11 @@ export class TownScene extends Phaser.Scene {
   show(tiles: Tile[], selected: string | null, shops: MapShop[]) {
     this.residents.setShops(shops);
     this.marker.setVisible(false);
-    const mine = new Set(tiles.filter(({ look }) => !scenery.has(look)).map(({ x, y }) => `${x},${y}`));
+    const owned = new Set(tiles.filter(({ look }) => !unowned.has(look)).map(({ x, y }) => `${x},${y}`));
     for (const tile of tiles) {
       const view = toView(tile.x, tile.y);
       const { x, y } = place(view);
-      const texture = this.tileTexture(tile, mine);
+      const texture = this.tileTexture(tile, owned);
       let sprite = this.sprites.get(tile.id);
       if (!sprite) {
         const water = tile.look === "water";
@@ -111,7 +111,7 @@ export class TownScene extends Phaser.Scene {
       sprite.setTexture(texture);
       if (tile.id === selected) {
         this.marker.setPosition(x, y).setVisible(true);
-        const tall = tile.look === "business" ? tile.facilities?.workshop || tile.facilities?.shop : scenery.has(tile.look) && tile.look !== "water";
+        const tall = tile.look === "business" ? tile.facilities?.workshop || tile.facilities?.shop : unowned.has(tile.look) && tile.look !== "water";
         this.arrow.setY(tall ? -TILE_TOP + 4 : -14);
       }
     }
@@ -200,17 +200,17 @@ export class TownScene extends Phaser.Scene {
     this.cameras.main.setZoom(ZOOMS[this.zoomIndex]!).centerOn(this.center.x, this.center.y);
   }
 
-  private tileTexture({ x, y, look, crop, facilities }: Tile, mine: Set<string>): string {
+  private tileTexture({ x, y, look, mine = false, crop, facilities }: Tile, owned: Set<string>): string {
     let variant = tileVariant(x, y);
-    // 自分の畑が木に隠れないようにする
-    if ((look === "grass" || look === "sale") && [-1, 0, 1].some((dx) => [-1, 0, 1].some((dy) => mine.has(`${x + dx},${y + dy}`)))) {
+    // 畑や設備が木に隠れないようにする
+    if ((look === "grass" || look === "sale") && [-1, 0, 1].some((dx) => [-1, 0, 1].some((dy) => owned.has(`${x + dx},${y + dy}`)))) {
       variant = flowersOnly(variant);
     }
     if (look === "business") {
       const { workshop, shop } = facilities ?? {};
-      return this.texture(`business-${workshop ?? ""}-${shop ?? ""}`, TILE_W, ART_H, (dots) => paintBusiness(dots, { workshop, shop }));
+      return this.texture(`business-${workshop ?? ""}-${shop ?? ""}-${mine}`, TILE_W, ART_H, (dots) => paintBusiness(dots, { workshop, shop }, mine));
     }
-    return this.texture(`${look}-${crop ?? ""}-${variant}`, TILE_W, ART_H, (dots) => paintTile(dots, look, crop, variant));
+    return this.texture(`${look}-${crop ?? ""}-${variant}-${mine}`, TILE_W, ART_H, (dots) => paintTile(dots, look, crop, variant, mine));
   }
 
   private texture(key: string, width: number, height: number, paint: (dots: Dots) => void): string {

@@ -13,6 +13,7 @@ import {
   type ParcelPurchase,
   type Production,
   type Retail,
+  type Scenery,
   type Stock,
 } from "./api";
 import { usePoll } from "./usePoll";
@@ -28,6 +29,8 @@ export type Town = {
   production: Production | undefined;
   /** 店舗と、並べられる加工品。取得できなければundefined。 */
   retail: Retail | undefined;
+  /** 全員に見える街の様子。取得できなければundefined。 */
+  scenery: Scenery | undefined;
   /** 結果を待っている区画のID。 */
   purchasing: string[];
   gameTime: GameTime;
@@ -50,7 +53,7 @@ export function useTown(api: Api, onUnauthorized: () => void) {
   const keys = useRef(new Map<string, string>());
 
   const load = useCallback(async () => {
-    const [parcels, stocks, crops, farm, account, production, retail, results] = await Promise.all([
+    const [parcels, stocks, crops, farm, account, production, retail, scenery, results] = await Promise.all([
       api.parcels(),
       api.stocks(),
       api.crops(),
@@ -58,9 +61,10 @@ export function useTown(api: Api, onUnauthorized: () => void) {
       api.account().catch(orUndefined),
       api.production().catch(orUndefined),
       api.retail().catch(orUndefined),
+      api.scenery().catch(orUndefined),
       Promise.all([...purchases.current.values()].map((p) => api.purchase(p.id).catch(() => p))),
     ]);
-    return { parcels, stocks, crops, ...farm, account, production, retail, results };
+    return { parcels, stocks, crops, ...farm, account, production, retail, scenery, results };
   }, [api]);
 
   const apply = useCallback(({ results, ...data }: Awaited<ReturnType<typeof load>>) => {
