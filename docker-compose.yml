@@ -107,6 +107,7 @@ services:
     environment:
       <<: *service-environment
       DATABASE_URL: postgres://wallet:${WALLET_DB_PASSWORD:?run make init}@postgres:5432/wallet?sslmode=disable
+      STARTER_FUNDS: ${STARTER_FUNDS:-}
     ports:
       - "127.0.0.1:${WALLET_PORT:-8086}:8080"
 

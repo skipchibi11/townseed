@@ -71,11 +71,15 @@ type Transaction struct {
 }
 
 type Service struct {
-	store Store
-	now   Clock
+	store        Store
+	now          Clock
+	starterFunds domain.Money
 }
 
-func NewService(store Store, now Clock) *Service { return &Service{store, now} }
+// NewService は、登録したプレイヤーにstarterFundsを発行するServiceを返す。
+func NewService(store Store, now Clock, starterFunds domain.Money) *Service {
+	return &Service{store, now, starterFunds}
+}
 
 func (s *Service) GetAccount(ctx context.Context, player domain.PlayerID) (domain.Account, error) {
 	return s.store.GetAccount(ctx, player)
@@ -175,11 +179,11 @@ func (s *Service) openAccount(ctx context.Context, tx Tx, event InboundEvent, pl
 	if err != nil {
 		return err
 	}
-	if err := domain.Issue(operator, account, domain.StarterFunds); err != nil {
+	if err := domain.Issue(operator, account, s.starterFunds); err != nil {
 		return err
 	}
 	return s.saveTransfer(ctx, tx, operator, account, LedgerEntry{
-		Amount: domain.StarterFunds, Reason: reasonStarterFunds, EventID: event.ID,
+		Amount: s.starterFunds, Reason: reasonStarterFunds, EventID: event.ID,
 	})
 }
 

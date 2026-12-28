@@ -18,7 +18,7 @@ type (
 	Money int64
 )
 
-// StarterFunds は、登録時に1回だけ発行する初期資金。
+// StarterFunds は、登録時に1回だけ発行する初期資金の標準の額。
 const StarterFunds Money = 1000
 
 type OwnerKind string

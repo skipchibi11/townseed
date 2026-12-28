@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"strconv"
 	"sync"
 	"syscall"
 	"time"
@@ -16,6 +17,7 @@ import (
 	"cloud.google.com/go/pubsub/v2"
 
 	"github.com/townseed/townseed/services/wallet/internal/application"
+	"github.com/townseed/townseed/services/wallet/internal/domain"
 	"github.com/townseed/townseed/services/wallet/internal/infrastructure/messaging"
 	"github.com/townseed/townseed/services/wallet/internal/infrastructure/persistence"
 	httpapi "github.com/townseed/townseed/services/wallet/internal/presentation/http"
@@ -54,7 +56,15 @@ func run(logger *slog.Logger) error {
 	}
 	store := persistence.NewStore(pool)
 
-	service := application.NewService(store, time.Now)
+	starterFunds := domain.StarterFunds
+	if value := os.Getenv("STARTER_FUNDS"); value != "" {
+		amount, err := strconv.ParseInt(value, 10, 64)
+		if err != nil || amount < 1 {
+			return errors.New("STARTER_FUNDS must be a positive integer")
+		}
+		starterFunds = domain.Money(amount)
+	}
+	service := application.NewService(store, time.Now, starterFunds)
 
 	client, err := pubsub.NewClient(ctx, env["PUBSUB_PROJECT"])
 	if err != nil {

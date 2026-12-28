@@ -15,4 +15,5 @@
 | `DATABASE_URL` | 専用データベースの接続文字列 |
 | `PUBSUB_PROJECT` | Pub/Subのプロジェクト。ローカルでは `PUBSUB_EMULATOR_HOST` も指定する |
 | `AUTH_ISSUER`、`AUTH_AUDIENCE`、`AUTH_JWKS_URL` | JWTの発行者、対象者、公開鍵の取得先 |
+| `STARTER_FUNDS` | 登録時に発行する初期資金。省略時は1000 |
 | `PORT` | 待ち受けポート。省略時は8080 |

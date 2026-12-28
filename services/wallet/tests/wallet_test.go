@@ -33,7 +33,7 @@ func newWallet(t *testing.T, players ...string) wallet {
 	if _, err := pool.Exec(t.Context(), "INSERT INTO accounts (kind) VALUES ('operator'), ('residents')"); err != nil {
 		t.Fatal(err)
 	}
-	service := application.NewService(persistence.NewStore(pool), time.Now)
+	service := application.NewService(persistence.NewStore(pool), time.Now, domain.StarterFunds)
 	w := wallet{t, pool, service, httpapi.NewHandler(service, pool, authenticate, slog.New(slog.DiscardHandler))}
 	for _, player := range players {
 		w.send(registered(player))
@@ -137,6 +137,12 @@ func TestStarterFunds(t *testing.T) {
 	if n := count(t, w.pool, "SELECT balance FROM accounts WHERE kind = 'operator'"); n != -2000 {
 		t.Fatalf("operator = %d", n)
 	}
+
+	// 額を変えても、登録済みの口座は変わらない
+	w.service = application.NewService(persistence.NewStore(w.pool), time.Now, 5000)
+	w.send(registered("alice"), registered("carol"))
+	w.expectAccount("alice", 1000, 0)
+	w.expectAccount("carol", 5000, 0)
 }
 
 func TestHoldAndSettle(t *testing.T) {
