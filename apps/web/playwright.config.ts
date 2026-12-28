@@ -13,6 +13,8 @@ export default defineConfig({
   use: {
     baseURL: url,
     channel: "chrome", // インストール済みのGoogle Chromeを使う
+    // CIにはGPUがなく、WebGLをCPUで描くと時間切れになるため、PhaserにCanvasで描かせる
+    launchOptions: { args: process.env.CI ? ["--disable-gpu", "--disable-software-rasterizer", "--disable-3d-apis"] : [] },
     viewport: { width: 1200, height: 800 },
     contextOptions: { reducedMotion: "reduce" }, // 地図の矢印を止め、絵の変化だけを比べられるようにする
     actionTimeout: 15_000,
