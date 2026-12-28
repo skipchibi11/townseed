@@ -30,6 +30,12 @@ type resaleBody struct {
 	InProgress   bool          `json:"inProgress"`
 }
 
+// holdingsBody は、購入して持っている区画の数と上限。
+type holdingsBody struct {
+	Purchased int `json:"purchased"`
+	Limit     int `json:"limit"`
+}
+
 func newParcelBody(p domain.Parcel, player domain.PlayerID) parcelBody {
 	body := parcelBody{ID: p.ID, X: p.X, Y: p.Y, Terrain: p.Terrain, Ownership: "other"}
 	switch p.Owner {
@@ -82,10 +88,14 @@ func NewHandler(service *application.Service, database Pinger, authenticate Auth
 			return
 		}
 		body := make([]parcelBody, len(parcels))
+		holdings := holdingsBody{Limit: domain.MaxHoldings}
 		for i, p := range parcels {
+			if p.Owner == domain.PlayerID(playerID) && !p.Starter {
+				holdings.Purchased++
+			}
 			body[i] = newParcelBody(p, domain.PlayerID(playerID))
 		}
-		writeJSON(w, http.StatusOK, map[string]any{"parcels": body})
+		writeJSON(w, http.StatusOK, map[string]any{"parcels": body, "holdings": holdings})
 	}))
 	// onParcel は、区画のIDを確かめてからhandleを呼ぶ
 	onParcel := func(handle func(w http.ResponseWriter, r *http.Request, player domain.PlayerID, parcel domain.ParcelID)) http.HandlerFunc {
@@ -190,6 +200,7 @@ func fail(w http.ResponseWriter, r *http.Request, logger *slog.Logger, err error
 		{domain.ErrNotForSale, http.StatusConflict, "parcel_not_for_sale", "この区画は販売していません"},
 		{domain.ErrParcelInPurchase, http.StatusConflict, "parcel_in_purchase", "この区画は売買の手続き中です"},
 		{domain.ErrPriceChanged, http.StatusConflict, "price_changed", "売り出し価格が変わりました。新しい価格を確認してください"},
+		{domain.ErrTooManyParcels, http.StatusConflict, "parcel_limit_reached", "購入した区画は、1人10区画まで持てます"},
 		{domain.ErrNotOwner, http.StatusForbidden, "not_owner", "自分の区画だけを売れます"},
 		{domain.ErrNotSellable, http.StatusConflict, "parcel_not_sellable", "最初にもらった区画は売れません"},
 		{domain.ErrInvalidPrice, http.StatusUnprocessableEntity, "invalid_price", "価格は1シード以上にしてください"},

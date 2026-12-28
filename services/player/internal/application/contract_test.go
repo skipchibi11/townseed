@@ -11,7 +11,8 @@ import (
 // 送受信するデータの形が contracts/events の例と完全に一致することを確認する。
 func TestEventContracts(t *testing.T) {
 	for name, data := range map[string]any{
-		"player/registered": &registeredData{},
+		"player/registered":  &registeredData{},
+		"land/town_expanded": &townExpandedData{},
 	} {
 		t.Run(name, func(t *testing.T) {
 			file, err := os.ReadFile("../../../../contracts/events/" + name + ".v1.schema.json")

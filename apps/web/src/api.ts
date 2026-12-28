@@ -20,6 +20,9 @@ export type Parcel = {
   resale: { askingPrice: number | null; buybackPrice: number; inProgress: boolean } | null;
 };
 
+/** 購入して持っている区画の数と上限。初期区画は数えない。 */
+export type Holdings = { purchased: number; limit: number };
+
 export type ParcelPurchase = {
   id: string;
   parcelId: string;
@@ -186,7 +189,7 @@ export function createApi(token: string) {
       }
     },
     register: (displayName: string) => call<Player>("POST", "/player/v1/players", { displayName }),
-    parcels: async () => (await call<{ parcels: Parcel[] }>("GET", "/land/v1/parcels")).parcels,
+    land: () => call<{ parcels: Parcel[]; holdings: Holdings }>("GET", "/land/v1/parcels"),
     population: () => call<Population>("GET", "/population/v1/population"),
     scenery: () => call<Scenery>("GET", "/town/v1/scenery"),
     stocks: async () => (await call<{ stocks: Stock[] }>("GET", "/inventory/v1/stocks")).stocks,

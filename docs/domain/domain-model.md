@@ -19,12 +19,19 @@ classDiagram
             Terrain terrain
             LandUse use
             PlayerId owner
+            Money askingPrice
             grantTo(player)
+            offer(player, price)
+        }
+        class Town {
+            int expansions
+            expandIfNeeded(startersLeft, forSaleLeft)
         }
         class ParcelPurchase {
             PurchaseId id
             ParcelId parcelId
             PlayerId buyer
+            PlayerId seller
             LandUse use
             Money price
             PurchaseStatus status
@@ -207,9 +214,9 @@ classDiagram
 
 | 集約 | 不変条件 |
 |---|---|
-| Player | 1つのIdP利用者IDにつき1人。登録者数は街の定員を超えない |
-| Parcel | 1つの座標に区画は1つ。所有者は最大1人。初期付与は1プレイヤーにつき1回。用途は所有者が決まるときに付き、後から変わらない |
-| ParcelPurchase | 購入できるのは、所有者のいない販売用の平地だけ。1つの区画で同時に進む購入は1つ |
+| Player | 1つのIdP利用者IDにつき1人。登録者数は街の定員を超えない。定員は、初期付与用の区画が増えた後にだけ増える |
+| Parcel | 1つの座標に区画は1つ。所有者は最大1人。初期付与は1プレイヤーにつき1回。用途は所有者が決まるときに付き、所有者がいる間は変わらない。初期区画は売れない |
+| ParcelPurchase | 購入できるのは、所有者のいない販売用の平地か、所有者が売り出した区画だけ。1つの区画で、所有者が変わる前の購入は1つ。1人が購入して持てるのは、手続き中を含めて10区画まで |
 | Field | 1区画に1つ。農地にだけ作れる。同時に進む栽培は1つ。種まきと収穫ができるのは耕作者だけ。成熟前は収穫できず、同じ栽培を2回収穫できない |
 | Stock | `0 ≤ reserved ≤ onHand`。出庫と引当は利用可能数の範囲内 |
 | Reservation | `0 ≤ remaining ≤ quantity`。移転と出庫ができるのは残りの範囲内。解除すると残りは0になる |
@@ -251,12 +258,16 @@ stateDiagram-v2
 
 ```mermaid
 stateDiagram-v2
-    [*] --> Pending: 購入を受け付け、区画を販売中から外す
-    Pending --> Paying: 代金を確保し、所有者を設定
+    [*] --> Pending: 運営からの購入を受け付け、区画を販売中から外す
+    [*] --> Preparing: プレイヤー間の売買か、運営の買い取りを受け付ける
+    Preparing --> Pending: 使う側のサービスがすべて区画を止めた
+    Preparing --> Paying: 運営の買い取りで、区画が止まり、所有者をなくした
+    Preparing --> Cancelled: 使用中
+    Pending --> Paying: 代金を確保し、所有者を変更
     Pending --> Cancelled: 残高不足、または口座がない
     Paying --> Completed: 代金を支払い
     Completed --> [*]
-    Cancelled --> [*]: 区画を販売中に戻す
+    Cancelled --> [*]: 区画を元の状態に戻す。売り出しは残る
 ```
 
 ## 出品の状態
@@ -348,6 +359,7 @@ stateDiagram-v2
 | イベント | 発行元 | 受信側の処理 |
 |---|---|---|
 | `player.registered` | Player | Landが初期区画を、Inventoryが種を付与する |
+| `land.town_expanded` | Land | Playerが登録の定員を引き上げる |
 | `land.parcel_owner_changed` | Land | Farmが耕作者と農地かどうかを、ProductionとShopが所有者と商工業地かどうかを、Populationが所有者のいる区画の数を更新する |
 | `farm.planting_requested` | Farm | Inventoryが種を出庫する |
 | `inventory.seed_consumed` | Inventory | Farmが成長を開始する |

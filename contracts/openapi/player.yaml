@@ -52,7 +52,7 @@ paths:
         "400": { $ref: "#/components/responses/Error" }
         # unauthenticated
         "401": { $ref: "#/components/responses/Error" }
-        # town_full
+        # town_full。街が広がると、また登録できる
         "409": { $ref: "#/components/responses/Error" }
         # invalid_display_name
         "422": { $ref: "#/components/responses/Error" }

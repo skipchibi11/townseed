@@ -12,13 +12,18 @@ paths:
   /v1/parcels:
     get:
       operationId: listParcels
-      summary: 街のすべての区画
+      summary: 街のすべての区画。残りが少なくなると、yの大きい側に増える
       responses:
         "200":
           description: 区画の一覧
           content:
             application/json:
-              schema: { type: object, required: [parcels], properties: { parcels: { type: array, items: { $ref: "#/components/schemas/Parcel" } } } }
+              schema:
+                type: object
+                required: [parcels, holdings]
+                properties:
+                  parcels: { type: array, items: { $ref: "#/components/schemas/Parcel" } }
+                  holdings: { $ref: "#/components/schemas/Holdings" }
         # unauthenticated
         "401": { $ref: "#/components/responses/Error" }
   /v1/parcels/{id}/purchases:
@@ -53,7 +58,7 @@ paths:
         "401": { $ref: "#/components/responses/Error" }
         # parcel_not_found
         "404": { $ref: "#/components/responses/Error" }
-        # parcel_owned（自分の区画か、売り出していない）、parcel_not_for_sale、parcel_in_purchase、price_changed
+        # parcel_owned（自分の区画か、売り出していない）、parcel_not_for_sale、parcel_in_purchase、price_changed、parcel_limit_reached（持てる区画の上限）
         "409": { $ref: "#/components/responses/Error" }
         # unknown_land_use、idempotency_key_reused
         "422": { $ref: "#/components/responses/Error" }
@@ -231,6 +236,13 @@ components:
                 buybackPrice: { type: integer, format: int64, minimum: 1, description: 運営の買い取り価格 }
                 inProgress: { type: boolean, description: 売買の手続き中か }
             - type: "null"
+    Holdings:
+      type: object
+      description: 呼び出したプレイヤーが購入して持っている区画の数と上限。初期区画は数えない
+      required: [purchased, limit]
+      properties:
+        purchased: { type: integer, minimum: 0 }
+        limit: { type: integer, minimum: 1 }
     ParcelPurchase:
       type: object
       required: [id, parcelId, use, price, status, cancelReason]

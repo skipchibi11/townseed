@@ -71,6 +71,39 @@ func TestRegistration(t *testing.T) {
 	}
 }
 
+// 街が広がると定員が増える。重複や、順序の入れ替わった古い通知では変わらない。
+func TestTownExpansionRaisesCapacity(t *testing.T) {
+	pool := openDatabase(t, "players, outbox")
+	restore := "UPDATE town_capacity SET registered = 0, max_players = 128"
+	t.Cleanup(func() { _, _ = pool.Exec(context.Background(), restore) })
+	if _, err := pool.Exec(t.Context(), restore+"; UPDATE town_capacity SET registered = 128"); err != nil {
+		t.Fatal(err)
+	}
+	service := application.NewService(persistence.NewStore(pool), time.Now)
+	handler := httpapi.NewHandler(service, pool, authenticate, slog.New(slog.DiscardHandler))
+	if code, _ := call(t, handler, "early", "POST", "/v1/players", `{"displayName":"x"}`); code != http.StatusConflict {
+		t.Fatalf("full town: %d", code)
+	}
+	expanded := func(starterParcels int) error {
+		return service.HandleEvent(t.Context(), application.InboundEvent{ID: fmt.Sprint(starterParcels), Type: "land.town_expanded.v1",
+			Data: fmt.Appendf(nil, `{"starterParcels":%d}`, starterParcels)})
+	}
+	for _, n := range []int{192, 256, 192, 256, 128} {
+		if err := expanded(n); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if n := count(t, pool, "SELECT max_players FROM town_capacity"); n != 256 {
+		t.Fatalf("capacity = %d, want 256", n)
+	}
+	if err := expanded(0); err == nil {
+		t.Fatal("an empty town was accepted")
+	}
+	if code, _ := call(t, handler, "early", "POST", "/v1/players", `{"displayName":"x"}`); code != http.StatusCreated {
+		t.Fatalf("after the expansion: %d", code)
+	}
+}
+
 func TestOutboxKeepsUnsentEvents(t *testing.T) {
 	pool := openDatabase(t, "outbox")
 	store := persistence.NewStore(pool)

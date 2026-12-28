@@ -1,6 +1,6 @@
 # Playerサービス
 
-プレイヤーの登録とプロフィールを担当します。登録すると `player.registered` を発行し、LandとInventoryが初期の区画と種を付与します。
+プレイヤーの登録とプロフィールを担当します。登録すると `player.registered` を発行し、LandとInventoryが初期の区画と種を付与します。登録の定員は、Landの `land.town_expanded` を受けて、初期付与用の区画と同じ数まで増やします（[ADR 0018](../../docs/adr/0018-town-expansion.md)）。
 
 - API: [contracts/openapi/player.yaml](../../contracts/openapi/player.yaml)
 - イベント: [contracts/events](../../contracts/events/README.md)

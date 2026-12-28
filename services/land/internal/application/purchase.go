@@ -121,6 +121,15 @@ func (s *Service) startPurchase(ctx context.Context, requester domain.PlayerID, 
 		if purchase, err = start(&parcel, domain.PurchaseID(uuid.NewV7().String())); err != nil {
 			return err
 		}
+		if purchase.Buyer != "" {
+			holdings, err := tx.CountHoldings(ctx, purchase.Buyer)
+			if err != nil {
+				return err
+			}
+			if err := domain.CheckHoldings(holdings + 1); err != nil {
+				return err
+			}
+		}
 		if err := tx.SaveParcel(ctx, parcel); err != nil {
 			return err
 		}

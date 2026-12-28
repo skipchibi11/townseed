@@ -39,6 +39,15 @@ type Tx interface {
 	AddPurchase(ctx context.Context, purchase domain.ParcelPurchase, key string, requestedAt time.Time) error
 	// SavePurchase は状態と、最後に依頼した時刻を保存する。
 	SavePurchase(ctx context.Context, purchase domain.ParcelPurchase, requestedAt time.Time) error
+	// CountHoldings は、購入して持っている区画と、手続き中の購入を合わせた数を返す。
+	// 同じプレイヤーの申し込みは、トランザクションが終わるまで待たせる。
+	CountHoldings(ctx context.Context, player domain.PlayerID) (int, error)
+	// LockTown は、街の広さをロックして返す。
+	LockTown(ctx context.Context) (domain.Town, error)
+	// CountUnowned は、所有者のいない、初期付与用と販売用の区画の数を返す。
+	CountUnowned(ctx context.Context) (starters, forSale int, err error)
+	SaveTown(ctx context.Context, town domain.Town) error
+	AddParcels(ctx context.Context, parcels []domain.Parcel) error
 	AppendEvent(ctx context.Context, event Event) error
 }
 

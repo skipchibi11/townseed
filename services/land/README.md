@@ -4,6 +4,8 @@
 
 購入した区画は、価格を付けてほかのプレイヤーに売るか、運営に買い取ってもらえます。Farm、Production、Shopに区画を止めてもらってから代金と所有者を動かし、使用中なら取り消します（[ADR 0017](../../docs/adr/0017-land-resale.md)）。30秒たっても結果が届かない依頼は、同じIDで再送します。
 
+1秒ごとに残りの区画を数え、登録用か販売用が20を切ると、街を下側へ8行広げて `land.town_expanded` を発行します。4回まで広がります（[ADR 0018](../../docs/adr/0018-town-expansion.md)）。1人が購入して持てる区画は10までです。
+
 - API: [contracts/openapi/land.yaml](../../contracts/openapi/land.yaml)
 - イベント: [contracts/events](../../contracts/events/README.md)
 - 所有データ: [データ所有権](../../docs/architecture/data-ownership.md)

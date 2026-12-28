@@ -240,6 +240,40 @@ func TestAdvanceAfterDowntime(t *testing.T) {
 	}
 }
 
+// 1秒ごとに日を進める処理が最後の日をロックしていても、再送は飛ばされず、終わるのを待って行われる。
+func TestResendWaitsForTheLastDay(t *testing.T) {
+	p := newPopulation(t)
+	p.advance(1)
+	p.now = p.now.Add(application.StalledAfter)
+	tx, err := p.pool.Begin(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tx.Rollback(t.Context())
+	if _, err := tx.Exec(t.Context(), "SELECT 1 FROM days FOR UPDATE"); err != nil {
+		t.Fatal(err)
+	}
+	resent := make(chan int, 1)
+	go func() {
+		n, err := p.service.ResendStalled(t.Context())
+		if err != nil {
+			t.Error(err)
+		}
+		resent <- n
+	}()
+	select {
+	case n := <-resent:
+		t.Fatalf("resent %d without waiting", n)
+	case <-time.After(300 * time.Millisecond):
+	}
+	if err := tx.Commit(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if n := <-resent; n != 1 {
+		t.Fatalf("resent %d, want 1", n)
+	}
+}
+
 func TestResendStalled(t *testing.T) {
 	p := newPopulation(t)
 	resend := func(want int) {

@@ -1,6 +1,6 @@
 import { expect, test } from "vitest";
 import { type MapShop, newBuyers, Residents, walkerCount } from "./residents";
-import { roadTiles, toView } from "./streets";
+import { INITIAL_ROWS, Streets, toView } from "./streets";
 
 /** 毎回同じ並びになる乱数。 */
 function seeded(seed: number) {
@@ -8,7 +8,8 @@ function seeded(seed: number) {
 }
 
 const shop = (sold: Record<string, number>, x = 9): MapShop => ({ id: `shop-${x}`, x, y: 5, sold });
-const roads = new Set(roadTiles.map(({ u, v }) => `${u},${v}`));
+const streets = new Streets(INITIAL_ROWS);
+const roads = new Set(streets.tiles.map(({ u, v }) => `${u},${v}`));
 const cell = ({ position }: { position: { u: number; v: number } }) => `${Math.floor(position.u)},${Math.floor(position.v)}`;
 
 test("新しく売れた店舗だけに、買い物客を3人まで向かわせる", () => {
@@ -20,7 +21,7 @@ test("新しく売れた店舗だけに、買い物客を3人まで向かわせ�
 });
 
 test("住民は道から外れず、とどまらずに歩く", () => {
-  const residents = new Residents(40, seeded(1));
+  const residents = new Residents(streets, 40, seeded(1));
   const visited = residents.all.map(() => new Set<string>());
   for (let i = 0; i < 1200; i++) {
     residents.step(0.1);
@@ -35,7 +36,7 @@ test("住民は道から外れず、とどまらずに歩く", () => {
 
 for (const x of [9, 10]) {
   test(`売れると店に入り、袋を持って出てくる（x=${x}）`, () => {
-    const residents = new Residents(20, seeded(2));
+    const residents = new Residents(streets, 20, seeded(2));
     residents.setShops([shop({ d: 0 }, x)]);
     residents.setShops([shop({ d: 2 }, x)]);
     const home = Object.values(toView(x, 5)).join();
@@ -54,7 +55,7 @@ for (const x of [9, 10]) {
 }
 
 test("売れていなければ、店をのぞいても袋を持たない", () => {
-  const residents = new Residents(20, seeded(3));
+  const residents = new Residents(streets, 20, seeded(3));
   residents.setShops([shop({ d: 4 })]);
   let entered = 0;
   for (let i = 0; i < 1200; i++) {
@@ -66,7 +67,7 @@ test("売れていなければ、店をのぞいても袋を持たない", () =>
 });
 
 test("買い物客が向かう途中で店舗がなくなっても、歩き続ける", () => {
-  const residents = new Residents(5, seeded(4));
+  const residents = new Residents(streets, 5, seeded(4));
   residents.setShops([shop({ d: 0 })]);
   residents.setShops([shop({ d: 3 })]);
   residents.step(0.1);
@@ -77,7 +78,7 @@ test("買い物客が向かう途中で店舗がなくなっても、歩き続�
 
 test("人口に合わせて、歩く住民を40人まで増減する", () => {
   expect([undefined, 20, 33, 500].map(walkerCount)).toEqual([20, 20, 33, 40]);
-  const residents = new Residents(20, seeded(5));
+  const residents = new Residents(streets, 20, seeded(5));
   const first = [...residents.all];
   residents.setCount(33);
   expect(residents.all.slice(0, 20)).toEqual(first); // 歩いている人はそのまま

@@ -55,6 +55,8 @@
 
 `land.parcel_owner_changed`、`farm.field_updated`、`production.workshop_updated`、`shop.shop_updated`、`population.population_updated` は、変わった後の状態と版を知らせる。受信側は、保存済みの版より新しい通知だけを使う。順序が入れ替わったり途中の通知が失われたりしても、最後の通知で正しい状態になる。
 
+`land.town_expanded` は、減ることのない合計だけを知らせるため、版を付けない。受信側は、より大きい値だけを使う（[ADR 0018](../../docs/adr/0018-town-expansion.md)）。
+
 ## 規則
 
 - 発行元のサービスだけがスキーマを変更できる。依頼のスキーマは受信側が変更する。

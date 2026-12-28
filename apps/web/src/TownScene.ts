@@ -4,7 +4,7 @@ import type { TileLook } from "./game";
 import type { Tile } from "./TownMap";
 import { lookCount, paintResident, type Pose, RESIDENT_H, RESIDENT_W } from "./residentArt";
 import { type MapShop, type Resident, Residents } from "./residents";
-import { type Point, roadTiles, toView } from "./streets";
+import { INITIAL_ROWS, type Point, Streets, toView } from "./streets";
 import {
   ART_H, type Dots, flowersOnly, fountainFrames, hasBench, hasFountain, hasLamp, paintArrow, paintBench, paintBusiness, paintFountain, paintGround, paintLamp, paintMarker, paintRail, paintRoad, paintSaleSign, paintTile,
   TILE_H, TILE_TOP, TILE_W, tileVariant,
@@ -21,7 +21,9 @@ const unowned = new Set<TileLook>(["grass", "sale", "water"]); // 所有者の�
 
 export class TownScene extends Phaser.Scene {
   private sprites = new Map<string, Phaser.GameObjects.Image>();
-  private readonly residents = new Residents(0);
+  private streets = new Streets(INITIAL_ROWS);
+  private residents = new Residents(this.streets, 0);
+  private rows = INITIAL_ROWS;
   private walkers: Phaser.GameObjects.Image[] = [];
   private walked = 0;
   private stage: Stage | undefined;
@@ -90,6 +92,7 @@ export class TownScene extends Phaser.Scene {
 
   /** stageは道の景観の段階。取得できない間はundefinedで、前の景観のままにする。 */
   show(tiles: Tile[], selected: string | null, shops: MapShop[], walkers: number, stage: Stage | undefined) {
+    this.fitStreets(tiles);
     if (stage) this.drawRoads(stage);
     this.residents.setShops(shops);
     this.residents.setCount(walkers);
@@ -125,6 +128,18 @@ export class TownScene extends Phaser.Scene {
     this.selected = selected;
   }
 
+  /** 街が広がったら、道を延ばす。住民は、新しい道の上で歩き直す。 */
+  private fitStreets(tiles: Tile[]) {
+    const rows = tiles.reduce((max, { y }) => Math.max(max, y + 1), INITIAL_ROWS);
+    if (rows === this.rows) return;
+    this.rows = rows;
+    this.streets = new Streets(rows);
+    this.residents = new Residents(this.streets, 0);
+    const { stage } = this;
+    this.stage = undefined;
+    if (stage) this.drawRoads(stage);
+  }
+
   private addTile(view: Point, texture: string, depth = 0) {
     const { x, y } = place(view);
     return this.add.image(x, y, texture).setOrigin(0.5, TILE_TOP / ART_H).setDepth(depth + view.u + view.v);
@@ -141,7 +156,7 @@ export class TownScene extends Phaser.Scene {
       return image;
     };
     const art = (key: string, paint: (dots: Dots) => void) => this.texture(key, TILE_W, ART_H, paint);
-    for (const { u, v, kind } of roadTiles) {
+    for (const { u, v, kind } of this.streets.tiles) {
       const at = { u, v };
       const variant = tileVariant(u, v);
       add(at, art(`road-${kind}-${variant}-${stage}`, (dots) => paintRoad(dots, kind, variant, stage)), GROUND);

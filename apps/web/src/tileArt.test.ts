@@ -4,7 +4,7 @@ import { cropNames, type Facilities } from "./game";
 import {
   ART_H, type Dots, fountainFrames, hasBench, hasFountain, hasLamp, paintBench, paintBusiness, paintFountain, paintGround, paintLamp, paintRail, paintRoad, paintSaleSign, paintTile, TILE_W, tileVariant,
 } from "./tileArt";
-import { roadTiles } from "./streets";
+import { INITIAL_ROWS, Streets } from "./streets";
 
 type Look = Parameters<typeof paintTile>[1];
 
@@ -77,7 +77,7 @@ test("道、橋、道端の物の絵は、枠からはみ出さない", () => {
 
 test("景観は4段階で変わり、街灯は3段階目、ベンチと噴水は4段階目から置く", () => {
   const seen = stages.map((stage) => {
-    const roads = roadTiles.map(({ u, v, kind }) => ({ kind, variant: tileVariant(u, v) }));
+    const roads = new Streets(INITIAL_ROWS).tiles.map(({ u, v, kind }) => ({ kind, variant: tileVariant(u, v) }));
     const count = (has: (road: (typeof roads)[number]) => boolean) => roads.filter(has).length > 0;
     return {
       art: record(`${stage}`, (dots) => paintRoad(dots, "column", 0, stage)),

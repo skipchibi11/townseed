@@ -2,12 +2,13 @@
 
 矢印は情報の流れ（上流から下流）を表す。「将来像」の関係は見通しであり、着手時に見直す。
 
-## 現在（Phase 5の土地の売却まで）
+## 現在（Phase 5の街の拡張まで）
 
 ```mermaid
 flowchart LR
     IdP["外部IdP"] -->|"JWT（各サービスで検証）"| Player
     Player -->|player.registered| Land
+    Land -->|land.town_expanded| Player
     Player -->|player.registered| Inventory
     Player -->|player.registered| Wallet
     Land -->|land.parcel_owner_changed| Farm
@@ -87,6 +88,7 @@ flowchart LR
 |---|---|---|
 | 外部IdP → 全サービス | 順応者 | JWTの利用者ID（`sub`）をPlayerIdとして扱う処理を、HTTPの入口に閉じ込める |
 | Player → Land、Inventory、Wallet | 公表された言語 | 登録の事実だけを通知し、付与する内容は受信側が決める |
+| Land → Player | 公表された言語 | Playerは、初期付与用の区画の数を登録の定員に読み替える（[ADR 0018](../adr/0018-town-expansion.md)） |
 | Land → Farm | 公表された言語 | Farmは「所有者」を「耕作できるプレイヤー」に、用途を「畑を作れるか」に読み替える。将来の賃貸でもFarmの概念は変わらない |
 | Farm ↔ Inventory | 公表された言語 | Farmの「作物」をInventoryの「品目」に変換する |
 | Land → Wallet | 顧客・供給者 | Landは区画の購入を、Walletの汎用的な確保と支払いに、運営の買い取りを、運営からの支払いに変換する |

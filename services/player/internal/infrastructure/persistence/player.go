@@ -35,3 +35,8 @@ func (t transaction) TakePlace(ctx context.Context) error {
 	}
 	return err
 }
+
+func (t transaction) RaiseCapacity(ctx context.Context, places int64) error {
+	_, err := t.tx.Exec(ctx, "UPDATE town_capacity SET max_players = $1 WHERE max_players < $1", places)
+	return err
+}

@@ -155,6 +155,14 @@ func TestResaleRecovery(t *testing.T) {
 	run("kill", "wallet")
 	buyback := sellToOperator(t, buyer, returned)
 	eventually(t, "buyback paying", func() bool { return status(t, buyer, land+"/v1/purchases/"+buyback) == "paying" })
+	// 所有者の変更は再送されないため、Farmが受け取ってから止める
+	eventually(t, "farm learned of the buyback", func() bool {
+		held, err := psql("farm", "SELECT count(*) FROM parcels WHERE id = '"+returned+"' AND (cultivator_id <> '' OR transfer_id IS NOT NULL)")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return held == "0"
+	})
 	// Farmの停止中: 使用中でないことの答えを待つ
 	run("kill", "farm")
 	purchase := buyOffered(t, buyer, offered, 300)

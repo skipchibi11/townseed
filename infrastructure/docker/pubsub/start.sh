@@ -26,6 +26,7 @@ subscription() {
 
 for name in player-events land-events inventory-events farm-events inventory-commands wallet-events wallet-commands production-events shop-events shop-commands population-events dead-letter; do topic "$name"; done
 
+subscription player.land-events
 subscription land.player-events
 subscription land.wallet-events
 subscription land.farm-events

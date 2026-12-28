@@ -123,12 +123,19 @@ const useNotes: Record<LandUse, string> = { farmland: "畑を作れます", busi
 
 type DetailProps = { town: Town; parcel: Parcel; actions: Props["actions"] };
 
+/** 今は購入できない理由。なければnull。口座の準備中は、理由を空にする。 */
+function purchaseObstacle({ account, holdings }: Town, price: number): string | null {
+  if (holdings.purchased >= holdings.limit) return `購入した区画は、1人${holdings.limit}区画まで持てます`;
+  if (!account) return "";
+  return account.available < price ? "残高が足りません" : null;
+}
+
 function Unowned({ town, parcel, actions }: DetailProps) {
   const [use, setUse] = useState<LandUse>("farmland");
   if (parcel.terrain === "water") return <p>川です</p>;
   if (town.purchasing.includes(parcel.id)) return <p>購入の手続き中です</p>;
   if (parcel.price === null) return <p>今は購入できない区画です</p>;
-  const short = !town.account || town.account.available < parcel.price;
+  const obstacle = purchaseObstacle(town, parcel.price);
   return (
     <>
       <p>運営が販売している区画です</p>
@@ -141,10 +148,10 @@ function Unowned({ town, parcel, actions }: DetailProps) {
           </label>
         ))}
       </fieldset>
-      <button type="button" disabled={actions.busy || short} onClick={() => actions.purchaseParcel(parcel.id, { use })}>
+      <button type="button" disabled={actions.busy || obstacle !== null} onClick={() => actions.purchaseParcel(parcel.id, { use })}>
         {landUseNames[use]}として{formatMoney(parcel.price)}で購入する
       </button>
-      {town.account && short && <p><small>残高が足りません</small></p>}
+      <p><small>{obstacle || `購入した区画 ${town.holdings.purchased}/${town.holdings.limit}`}</small></p>
     </>
   );
 }
@@ -154,14 +161,14 @@ function Offered({ town, parcel, actions }: DetailProps) {
   if (town.purchasing.includes(parcel.id)) return <p>購入の手続き中です</p>;
   const { price } = parcel;
   if (price === null) return null;
-  const short = !town.account || town.account.available < price;
+  const obstacle = purchaseObstacle(town, price);
   return (
     <>
       <p>所有者が売り出しています。今ある{parcel.use === "business" ? "加工場と店舗" : "畑"}も一緒に受け取れます。使用中の間は買えません</p>
-      <button type="button" disabled={actions.busy || short} onClick={() => actions.purchaseParcel(parcel.id, { price })}>
+      <button type="button" disabled={actions.busy || obstacle !== null} onClick={() => actions.purchaseParcel(parcel.id, { price })}>
         {formatMoney(price)}で購入する
       </button>
-      {town.account && short && <p><small>残高が足りません</small></p>}
+      <p><small>{obstacle || `購入した区画 ${town.holdings.purchased}/${town.holdings.limit}`}</small></p>
     </>
   );
 }

@@ -64,6 +64,9 @@ func run(logger *slog.Logger) error {
 
 	var background sync.WaitGroup
 	background.Go(func() { messaging.RunRelay(ctx, client, store, logger) })
+	background.Go(func() {
+		messaging.RunSubscriber(ctx, client, "player.land-events", service.HandleEvent, logger)
+	})
 
 	authenticate := httpapi.NewTokenVerifier(env["AUTH_ISSUER"], env["AUTH_AUDIENCE"], env["AUTH_JWKS_URL"])
 	server := &http.Server{

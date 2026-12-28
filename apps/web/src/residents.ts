@@ -1,4 +1,4 @@
-import { corners, length, neighbors, type Point, route, shopEntrance } from "./streets";
+import { length, type Point, type Streets } from "./streets";
 
 // 道を歩く住民。見た目だけで、サーバーの状態には影響しない。
 
@@ -54,9 +54,11 @@ export class Residents {
   readonly all: Resident[];
   private shops: MapShop[] = [];
   private buyers: string[] = [];
+  private readonly streets: Streets;
   private readonly random: () => number;
 
-  constructor(count: number, random: () => number = Math.random) {
+  constructor(streets: Streets, count: number, random: () => number = Math.random) {
+    this.streets = streets;
     this.random = random;
     this.all = [];
     this.setCount(count);
@@ -70,9 +72,9 @@ export class Residents {
 
   private arrive(id: number): Resident {
     const { random } = this;
-    const corner = this.pick(corners.map((_, i) => i));
-    const next = this.pick(neighbors(corner));
-    const [from, to] = [corners[corner]!, corners[next]!];
+    const corner = this.pick(this.streets.corners.map((_, i) => i));
+    const next = this.pick(this.streets.neighbors(corner));
+    const [from, to] = [this.streets.corners[corner]!, this.streets.corners[next]!];
     const lane = { u: (random() - 0.5) * 0.36, v: (random() - 0.5) * 0.36 };
     const at = random();
     return {
@@ -107,7 +109,7 @@ export class Residents {
   private sendBuyer(id: string): boolean {
     const shop = this.shops.find((s) => s.id === id);
     if (!shop) return true; // なくなった店舗
-    const front = shopEntrance(shop.x, shop.y).steps[0]!;
+    const front = this.streets.shopEntrance(shop.x, shop.y).steps[0]!;
     const free = this.all.filter((r) => r.purpose === "stroll" && !r.inside && !r.bag && r.errand === null && r.path.length <= 1);
     if (free.length === 0) return false;
     free.reduce((a, b) => (length(a.position, front) <= length(b.position, front) ? a : b)).errand = id;
@@ -160,17 +162,17 @@ export class Residents {
       const buying = this.shops.find((s) => s.id === r.errand);
       r.errand = null;
       if (buying) return this.visit(r, buying, "buy");
-      const near = this.shops.filter((s) => length(corners[r.corner]!, shopEntrance(s.x, s.y).steps[0]!) < LOOK_DISTANCE);
+      const near = this.shops.filter((s) => length(this.streets.corners[r.corner]!, this.streets.shopEntrance(s.x, s.y).steps[0]!) < LOOK_DISTANCE);
       if (near.length > 0 && this.random() < LOOK_CHANCE) return this.visit(r, this.pick(near), "look");
     }
-    const ways = neighbors(r.corner).filter((c) => c !== r.cameFrom);
+    const ways = this.streets.neighbors(r.corner).filter((c) => c !== r.cameFrom);
     r.path = [this.toCorner(ways.length > 0 ? this.pick(ways) : r.cameFrom, r.lane)];
   }
 
   private visit(r: Resident, shop: MapShop, purpose: Purpose) {
-    const entrance = shopEntrance(shop.x, shop.y);
+    const entrance = this.streets.shopEntrance(shop.x, shop.y);
     const [near, far] = entrance.corners
-      .map((corner) => ({ corner, path: route(r.corner, corner) }))
+      .map((corner) => ({ corner, path: this.streets.route(r.corner, corner) }))
       .sort((a, b) => a.path.length - b.path.length) as [{ corner: number; path: number[] }, { corner: number }];
     const steps = entrance.steps.map((to, i) => ({ to, door: i === entrance.steps.length - 1 }));
     const back = entrance.steps.slice(0, -1).reverse().map((to) => ({ to }));
@@ -179,7 +181,7 @@ export class Residents {
   }
 
   private toCorner(corner: number, lane: Point) {
-    const { u, v } = corners[corner]!;
+    const { u, v } = this.streets.corners[corner]!;
     return { to: { u: u + lane.u, v: v + lane.v }, corner };
   }
 

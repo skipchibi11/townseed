@@ -1,0 +1,60 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "land.town_expanded.v1",
+  "description": "街が広がり、区画が増えた。通知が失われた場合に備え、Landの起動時にも今の数を知らせる",
+  "type": "object",
+  "required": [
+    "eventId",
+    "eventType",
+    "occurredAt",
+    "aggregateId",
+    "correlationId",
+    "data"
+  ],
+  "properties": {
+    "eventId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "eventType": {
+      "const": "land.town_expanded.v1"
+    },
+    "occurredAt": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "aggregateId": {
+      "const": "town"
+    },
+    "correlationId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "data": {
+      "type": "object",
+      "required": [
+        "starterParcels"
+      ],
+      "properties": {
+        "starterParcels": {
+          "type": "integer",
+          "format": "int64",
+          "minimum": 1,
+          "description": "登録時に付与する区画の、付与済みを含む合計。減ることはない"
+        }
+      }
+    }
+  },
+  "examples": [
+    {
+      "eventId": "0199f6c2-0000-7000-8000-00000000000a",
+      "eventType": "land.town_expanded.v1",
+      "occurredAt": "2026-12-26T13:00:00Z",
+      "aggregateId": "town",
+      "correlationId": "0199f6c2-0000-7000-8000-00000000000b",
+      "data": {
+        "starterParcels": 192
+      }
+    }
+  ]
+}

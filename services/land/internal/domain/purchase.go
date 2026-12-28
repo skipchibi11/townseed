@@ -10,6 +10,7 @@ var (
 	ErrUnknownLandUse    = errors.New("land use is unknown")
 	ErrNotForSale        = errors.New("parcel is not for sale")
 	ErrParcelInPurchase  = errors.New("parcel is being purchased")
+	ErrTooManyParcels    = errors.New("player has too many parcels")
 	ErrInvalidTransition = errors.New("purchase cannot change to the requested status")
 )
 
@@ -21,6 +22,17 @@ type (
 
 // ParcelPrice は、運営が持つ区画の販売価格。
 const ParcelPrice Money = 500
+
+// MaxHoldings は、1人が購入して持てる区画の数。無償の初期区画は数えない。
+const MaxHoldings = 10
+
+// CheckHoldings は、購入した後の区画の数が上限以内かを確かめる。
+func CheckHoldings(count int) error {
+	if count > MaxHoldings {
+		return ErrTooManyParcels
+	}
+	return nil
+}
 
 type PurchaseStatus string
 

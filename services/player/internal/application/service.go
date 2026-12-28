@@ -3,6 +3,8 @@ package application
 
 import (
 	"context"
+	"encoding/json"
+	"errors"
 	"time"
 
 	"github.com/townseed/townseed/services/player/internal/domain"
@@ -22,6 +24,8 @@ type Tx interface {
 	AddPlayer(ctx context.Context, player domain.Player) (bool, error)
 	// TakePlace は街の定員を1つ使う。満員ならErrTownFullを返す。
 	TakePlace(ctx context.Context) error
+	// RaiseCapacity は、街の定員がplacesより少なければ引き上げる。
+	RaiseCapacity(ctx context.Context, places int64) error
 	AppendEvent(ctx context.Context, event Event) error
 }
 
@@ -38,6 +42,26 @@ func (s *Service) FindPlayer(ctx context.Context, id domain.PlayerID) (*domain.P
 
 type registeredData struct {
 	PlayerID domain.PlayerID `json:"playerId"`
+}
+
+type townExpandedData struct {
+	StarterParcels int64 `json:"starterParcels"`
+}
+
+// HandleEvent は他サービスのイベントを処理する。関係のない種類は無視する。
+// 定員は、初期区画が増えた後にだけ増やす。合計は減らないため、重複や順序の入れ替わりがあっても結果は変わらない。
+func (s *Service) HandleEvent(ctx context.Context, event InboundEvent) error {
+	if event.Type != "land.town_expanded.v1" {
+		return nil
+	}
+	var data townExpandedData
+	if err := json.Unmarshal(event.Data, &data); err != nil {
+		return err
+	}
+	if data.StarterParcels < 1 {
+		return errors.New("starterParcels must be positive")
+	}
+	return s.store.InTx(ctx, func(tx Tx) error { return tx.RaiseCapacity(ctx, data.StarterParcels) })
 }
 
 // Register はプレイヤーを登録する。登録済みなら最初の内容とfalseを返す。

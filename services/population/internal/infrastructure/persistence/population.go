@@ -64,8 +64,9 @@ func (t transaction) CompleteAllowance(ctx context.Context, allowanceID string, 
 }
 
 func (t transaction) LockStalledAllowances(ctx context.Context, before time.Time, limit int) (map[string]domain.Census, error) {
+	// 1秒ごとに最後の日をロックする処理と重なっても、次の機会まで延びないよう、飛ばさずに待つ
 	rows, err := t.tx.Query(ctx, `SELECT allowance_id::text, date, population, wanted, bought FROM days
-		WHERE issued IS NULL AND requested_at <= $1 ORDER BY requested_at LIMIT $2 FOR UPDATE SKIP LOCKED`, before, limit)
+		WHERE issued IS NULL AND requested_at <= $1 ORDER BY requested_at LIMIT $2 FOR UPDATE`, before, limit)
 	if err != nil {
 		return nil, err
 	}

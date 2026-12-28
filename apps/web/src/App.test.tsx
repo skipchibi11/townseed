@@ -60,7 +60,8 @@ beforeEach(() => {
     const handler = routes[route];
     if (!handler) throw new TypeError(`unexpected request: ${route}`);
     const { status = 200, body } = await handler(init);
-    return new Response(JSON.stringify(body), { status });
+    const defaults = route === "GET /api/land/v1/parcels" ? { holdings: { purchased: 0, limit: 10 } } : {};
+    return new Response(JSON.stringify({ ...defaults, ...(body as object) }), { status });
   });
 });
 
@@ -235,6 +236,24 @@ test.each([
   expect(await screen.findByText(shown)).toBeTruthy();
   expect(requests.find((r) => r.route === "POST /api/land/v1/parcels/east/purchases")?.body).toBe(JSON.stringify({ use }));
 });
+
+test("持てる区画の上限に達すると、理由を示して購入できないようにする", async () => {
+  routes["GET /api/land/v1/parcels"] = () => ({
+    body: { parcels: [{ ...land, id: "east", ownership: "none", use: null, price: 500 }], holdings: { purchased: 10, limit: 10 } },
+  });
+  await openTown();
+  fireEvent.click(button("地図 east sale"));
+  expect(screen.getByText("購入した区画は、1人10区画まで持てます")).toBeTruthy();
+  expect(button("農地として500シードで購入する").hasAttribute("disabled")).toBe(true);
+});
+
+test("街が広がると知らせる", async () => {
+  await openTown();
+  expect(screen.queryByText("街が広がり、新しい区画ができました")).toBeNull();
+  const home = { ...land, id: "parcel", ownership: "mine", use: "farmland" };
+  routes["GET /api/land/v1/parcels"] = () => ({ body: { parcels: [home, { ...land, id: "new", y: 16, ownership: "none", use: null, price: 500 }] } });
+  expect(await screen.findByText("街が広がり、新しい区画ができました", {}, { timeout: 8000 })).toBeTruthy();
+}, 10_000);
 
 const workshop = { id: "w", parcelId: "shop", price: 200, status: "ready", cancelReason: null, run: null };
 

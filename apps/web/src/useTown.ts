@@ -8,6 +8,7 @@ import {
   type Display,
   type Field,
   type GameTime,
+  type Holdings,
   type LandUse,
   type Parcel,
   type ParcelPurchase,
@@ -21,6 +22,7 @@ import { usePoll } from "./usePoll";
 
 export type Town = {
   parcels: Parcel[];
+  holdings: Holdings;
   stocks: Stock[];
   crops: Crop[];
   fields: Field[];
@@ -61,11 +63,12 @@ export function useTown(api: Api, onUnauthorized: () => void) {
   const awaitingSeed = useRef(new Set<string>());
   const purchases = useRef(new Map<string, ParcelPurchase & { selling: boolean }>());
   const offered = useRef(new Set<string>());
+  const size = useRef<number | null>(null);
   const keys = useRef(new Map<string, string>());
 
   const load = useCallback(async () => {
-    const [parcels, stocks, crops, farm, account, production, retail, scenery, population, results] = await Promise.all([
-      api.parcels(),
+    const [land, stocks, crops, farm, account, production, retail, scenery, population, results] = await Promise.all([
+      api.land(),
       api.stocks(),
       api.crops(),
       api.fields(),
@@ -76,10 +79,13 @@ export function useTown(api: Api, onUnauthorized: () => void) {
       api.population().catch(orUndefined),
       Promise.all([...purchases.current.values()].map((p) => api.purchase(p.id).then((next) => ({ ...next, selling: p.selling }), () => p))),
     ]);
-    return { parcels, stocks, crops, ...farm, account, production, retail, scenery, population, results };
+    return { ...land, stocks, crops, ...farm, account, production, retail, scenery, population, results };
   }, [api]);
 
   const apply = useCallback(({ results, ...data }: Awaited<ReturnType<typeof load>>) => {
+    // 操作の結果のほうが大切なので、先に設定して上書きさせる
+    if (size.current !== null && data.parcels.length > size.current) setMessage("街が広がり、新しい区画ができました");
+    size.current = data.parcels.length;
     for (const purchase of results) {
       if (purchase.status === "preparing" || purchase.status === "pending") continue;
       // 支払い待ちの時点で、所有者はすでに変わっている

@@ -56,6 +56,10 @@ func run(logger *slog.Logger) error {
 
 	service := application.NewService(store, time.Now)
 
+	if err := service.AnnounceTown(ctx); err != nil {
+		return err
+	}
+
 	client, err := pubsub.NewClient(ctx, env["PUBSUB_PROJECT"])
 	if err != nil {
 		return err
@@ -79,7 +83,26 @@ func run(logger *slog.Logger) error {
 	background.Go(func() {
 		messaging.RunSubscriber(ctx, client, "land.shop-events", service.HandleEvent, logger)
 	})
-	background.Go(func() { resendStalledPurchases(ctx, service, logger) })
+	background.Go(func() {
+		every(ctx, 10*time.Second, func() {
+			count, err := service.ResendStalledPurchases(ctx)
+			if err != nil && ctx.Err() == nil {
+				logger.Error("resending purchase requests failed", "error", err)
+			} else if count > 0 {
+				logger.Warn("purchase requests were resent", "count", count)
+			}
+		})
+	})
+	background.Go(func() {
+		every(ctx, time.Second, func() {
+			expanded, err := service.ExpandTown(ctx)
+			if err != nil && ctx.Err() == nil {
+				logger.Error("expanding the town failed", "error", err)
+			} else if expanded {
+				logger.Info("the town expanded")
+			}
+		})
+	})
 
 	authenticate := httpapi.NewTokenVerifier(env["AUTH_ISSUER"], env["AUTH_AUDIENCE"], env["AUTH_JWKS_URL"])
 	server := &http.Server{
@@ -107,21 +130,16 @@ func run(logger *slog.Logger) error {
 	return err
 }
 
-// resendStalledPurchases は、ctxが終わるまで、結果の届かない購入の依頼を定期的に再送する。
-func resendStalledPurchases(ctx context.Context, service *application.Service, logger *slog.Logger) {
-	ticker := time.NewTicker(10 * time.Second)
+// every は、ctxが終わるまで、fnを一定の間隔で呼ぶ。前の呼び出しが終わるまで次を始めない。
+func every(ctx context.Context, interval time.Duration, fn func()) {
+	ticker := time.NewTicker(interval)
 	defer ticker.Stop()
 	for {
 		select {
 		case <-ctx.Done():
 			return
 		case <-ticker.C:
-			count, err := service.ResendStalledPurchases(ctx)
-			if err != nil && ctx.Err() == nil {
-				logger.Error("resending purchase requests failed", "error", err)
-			} else if count > 0 {
-				logger.Warn("purchase requests were resent", "count", count)
-			}
+			fn()
 		}
 	}
 }
