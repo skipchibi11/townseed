@@ -8,14 +8,47 @@ type Session = { status: "loading" | "failed" } | { status: "unregistered" } | {
 
 export function App() {
   const [token, setToken] = useState(() => sessionStorage.getItem(TOKEN_KEY));
-  const [session, setSession] = useState<Session>({ status: "loading" });
-  const api = useMemo(() => createApi(token ?? ""), [token]);
+  const [expired, setExpired] = useState(false);
 
   const logout = useCallback(() => {
     sessionStorage.removeItem(TOKEN_KEY);
     setToken(null);
-    setSession({ status: "loading" });
+    setExpired(false);
   }, []);
+
+  /** トークンが使えなくなったとき、理由を示してログイン画面に戻す。 */
+  const expire = useCallback(() => {
+    logout();
+    setExpired(true);
+  }, [logout]);
+
+  // 遅れて届いた前の人の応答を次の人の画面に出さないよう、トークンごとに状態を作り直す
+  if (token) return <SignedIn key={token} token={token} onLogout={logout} onUnauthorized={expire} />;
+  // 開発用IdPは誰でもログインできるため、本番用のビルドには含めない
+  if (!import.meta.env.DEV) return <Welcome><p>ログイン機能は準備中です</p></Welcome>;
+  return (
+    <Welcome>
+      {expired && <p role="status">ログインの有効期限が切れました。もう一度ログインしてください</p>}
+      <NameForm
+        label="開発用のログイン名"
+        hint="半角の英小文字、数字、ハイフン"
+        pattern="[a-z0-9\-]{1,32}"
+        submit="ログイン"
+        onSubmit={async (name) => {
+          const issued = await devLogin(name);
+          sessionStorage.setItem(TOKEN_KEY, issued);
+          setToken(issued);
+        }}
+      />
+    </Welcome>
+  );
+}
+
+type SignedInProps = { token: string; onLogout: () => void; onUnauthorized: () => void };
+
+function SignedIn({ token, onLogout, onUnauthorized }: SignedInProps) {
+  const [session, setSession] = useState<Session>({ status: "loading" });
+  const api = useMemo(() => createApi(token), [token]);
 
   const load = useCallback(() => {
     let cancelled = false;
@@ -26,54 +59,39 @@ export function App() {
       },
       (error) => {
         if (cancelled) return;
-        if (error.status === 401) logout();
+        if (error.status === 401) onUnauthorized();
         else setSession({ status: "failed" });
       },
     );
     return () => {
       cancelled = true;
     };
-  }, [api, logout]);
+  }, [api, onUnauthorized]);
 
-  useEffect(() => (token ? load() : undefined), [token, load]);
+  useEffect(() => load(), [load]);
 
-  if (!token) {
-    // 開発用IdPは誰でもログインできるため、本番用のビルドには含めない
-    if (!import.meta.env.DEV) return <Welcome><p>ログイン機能は準備中です</p></Welcome>;
-    return (
-      <Welcome>
-        <NameForm
-          label="開発用のログイン名"
-          hint="半角の英小文字、数字、ハイフン"
-          pattern="[a-z0-9\-]{1,32}"
-          submit="ログイン"
-          onSubmit={async (name) => {
-            const issued = await devLogin(name);
-            sessionStorage.setItem(TOKEN_KEY, issued);
-            setToken(issued);
-          }}
-        />
-      </Welcome>
-    );
-  }
+  // 名前を間違えてログインしても、やり直せるようにする
+  const relogin = <button type="button" className="relogin" onClick={onLogout}>別の名前でログインする</button>;
   switch (session.status) {
     case "loading":
       return <Welcome><p role="status">読み込んでいます</p></Welcome>;
     case "failed":
-      return <Welcome><p role="alert">サーバーに接続できません</p><button type="button" onClick={load}>再試行</button></Welcome>;
+      return <Welcome><p role="alert">サーバーに接続できません</p><button type="button" onClick={load}>再試行</button>{relogin}</Welcome>;
     case "unregistered":
       return (
         <Welcome>
+          <p>このログイン名は、まだ街に登録されていません。街での名前を決めると参加できます。</p>
           <NameForm
             label="街での名前"
             hint="1〜20文字"
             submit="街に参加する"
             onSubmit={async (name) => setSession({ status: "ready", player: await api.register(name) })}
           />
+          {relogin}
         </Welcome>
       );
     case "ready":
-      return <TownView api={api} player={session.player} onLogout={logout} />;
+      return <TownView api={api} player={session.player} onLogout={onLogout} onUnauthorized={onUnauthorized} />;
   }
 }
 

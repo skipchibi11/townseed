@@ -9,13 +9,13 @@ import { type Tile, TownMap } from "./TownMap";
 import { type MapShop, walkerCount } from "./residents";
 import { useTown } from "./useTown";
 
-type Props = { api: Api; player: Player; onLogout: () => void };
+type Props = { api: Api; player: Player; onLogout: () => void; onUnauthorized: () => void };
 
 const panels = { parcel: "区画", market: "市場", town: "街", history: "取引履歴" };
 type Panel = keyof typeof panels;
 
-export function TownView({ api, player, onLogout }: Props) {
-  const actions = useTown(api, onLogout);
+export function TownView({ api, player, onLogout, onUnauthorized }: Props) {
+  const actions = useTown(api, onUnauthorized);
   const { town, message, offline } = actions;
   const [selected, setSelected] = useState<string | null>(null);
   const [panel, setPanel] = useState<Panel>("parcel");
@@ -106,10 +106,10 @@ export function TownView({ api, player, onLogout }: Props) {
         <div className="panel" key={panel}>
           {panel === "parcel" && <ParcelPanel town={town} now={now} parcel={parcel} onSelect={select} actions={actions} />}
           {panel === "market" && (
-            <MarketPanel api={api} stocks={town.stocks} account={town.account} onUnauthorized={onLogout} actions={actions} />
+            <MarketPanel api={api} stocks={town.stocks} account={town.account} onUnauthorized={onUnauthorized} actions={actions} />
           )}
           {panel === "town" && <PopulationPanel population={town.population} />}
-          {panel === "history" && <HistoryPanel api={api} account={town.account} onUnauthorized={onLogout} />}
+          {panel === "history" && <HistoryPanel api={api} account={town.account} onUnauthorized={onUnauthorized} />}
         </div>
       </aside>
     </div>

@@ -57,6 +57,7 @@ func main() {
 			http.Error(w, "signing failed", http.StatusInternalServerError)
 			return
 		}
+		log.Printf("token issued: name=%s agent=%q", body.Name, r.UserAgent()) // トークン自体は記録しない
 		respond(w, map[string]string{"token": input + "." + encode(signature)})
 	})
 	server := &http.Server{Addr: ":8080", ReadHeaderTimeout: 5 * time.Second}

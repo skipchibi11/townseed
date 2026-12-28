@@ -14,7 +14,8 @@ vi.mock("./TownMap", () => ({
   ),
 }));
 
-type Handler = (init: RequestInit) => { status?: number; body: unknown };
+type Reply = { status?: number; body: unknown };
+type Handler = (init: RequestInit) => Reply | Promise<Reply>;
 let routes: Record<string, Handler>;
 let requests: { route: string; key: string | null; body?: unknown }[];
 
@@ -58,7 +59,7 @@ beforeEach(() => {
     requests.push({ route, key: new Headers(init.headers).get("Idempotency-Key"), body: init.body });
     const handler = routes[route];
     if (!handler) throw new TypeError(`unexpected request: ${route}`);
-    const { status = 200, body } = handler(init);
+    const { status = 200, body } = await handler(init);
     return new Response(JSON.stringify(body), { status });
   });
 });
@@ -97,6 +98,39 @@ test("満員で登録できない理由を表示する", async () => {
   expect((await screen.findByRole("alert")).textContent).toBe("街が満員のため登録できません");
 });
 
+test("登録していない名前でログインしても、別の名前でやり直せる", async () => {
+  sessionStorage.setItem("townseed.token", "typo");
+  routes["GET /api/player/v1/players/me"] = () => ({ status: 404, body: { error: { code: "not_registered", message: "" } } });
+  render(<App />);
+
+  fireEvent.click(await screen.findByRole("button", { name: "別の名前でログインする" }));
+
+  expect(screen.getByLabelText("開発用のログイン名")).toBeTruthy();
+  expect(screen.queryByText(/ログインの有効期限が切れました/)).toBeNull();
+  expect(sessionStorage.getItem("townseed.token")).toBeNull();
+});
+
+test("前の人の登録の結果が遅れて届いても、次の人の画面に出さない", async () => {
+  const notRegistered = () => ({ status: 404, body: { error: { code: "not_registered", message: "" } } });
+  let finish = (_: Reply) => {};
+  sessionStorage.setItem("townseed.token", "first");
+  routes["GET /api/player/v1/players/me"] = notRegistered;
+  routes["POST /api/player/v1/players"] = () => new Promise((resolve) => (finish = resolve));
+  render(<App />);
+  fireEvent.change(await screen.findByLabelText("街での名前"), { target: { value: "前の人" } });
+  fireEvent.click(screen.getByRole("button", { name: "街に参加する" }));
+  fireEvent.click(screen.getByRole("button", { name: "別の名前でログインする" }));
+  fireEvent.change(screen.getByLabelText("開発用のログイン名"), { target: { value: "second" } });
+  fireEvent.click(screen.getByRole("button", { name: "ログイン" }));
+  await screen.findByLabelText("街での名前");
+
+  finish({ status: 201, body: { id: "dev-first", displayName: "前の人" } });
+  await new Promise((resolve) => setTimeout(resolve, 50));
+
+  expect(screen.getByLabelText("街での名前")).toBeTruthy();
+  expect(screen.queryByText("前の人")).toBeNull();
+});
+
 test("種のない作物は植えられない", async () => {
   sessionStorage.setItem("townseed.token", "t");
   render(<App />);
@@ -129,6 +163,7 @@ test("トークンが無効ならログイン画面に戻る", async () => {
   render(<App />);
 
   expect(await screen.findByLabelText("開発用のログイン名")).toBeTruthy();
+  expect(screen.getByText(/ログインの有効期限が切れました/)).toBeTruthy();
   expect(sessionStorage.getItem("townseed.token")).toBeNull();
 });
 
