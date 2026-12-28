@@ -24,14 +24,21 @@ func compose(args ...string) (string, error) {
 	return strings.TrimSpace(string(output)), nil
 }
 
-// TestMain は、すべてのテストが動かした後の口座と台帳を照合する。
+// TestMain は、すべてのテストが動かした後の口座と台帳、製造と販売の記録を照合する。
 func TestMain(m *testing.M) {
 	code := m.Run()
-	if err := checkLedger(); err != nil {
-		fmt.Println("FAIL: ledger:", err)
-		code = 1
+	for name, check := range map[string]func() error{"ledger": checkLedger, "facilities": checkFacilities} {
+		if err := check(); err != nil {
+			fmt.Printf("FAIL: %s: %v\n", name, err)
+			code = 1
+		}
 	}
 	os.Exit(code)
+}
+
+// psql は、テストの確認のためだけに、サービスのデータベースを直接読む。
+func psql(database, query string) (string, error) {
+	return compose("exec", "-T", "postgres", "psql", "-U", "postgres", "-d", database, "-tAc", query)
 }
 
 func checkLedger() error {
@@ -43,12 +50,55 @@ func checkLedger() error {
 		"終わっていない確保の数":   "SELECT count(*) FROM holds WHERE status = 'placed'",
 		"確保中の金額が残る口座の数": "SELECT count(*) FROM accounts WHERE held <> 0",
 	} {
-		got, err := compose("exec", "-T", "postgres", "psql", "-U", "postgres", "-d", "wallet", "-tAc", query)
+		got, err := psql("wallet", query)
 		if err != nil {
 			return err
 		}
 		if got != "0" {
 			return fmt.Errorf("%s = %s, want 0", what, got)
+		}
+	}
+	return nil
+}
+
+// checkFacilities は、製造と販売の記録が、在庫と台帳に1件ずつ対応することを確かめる。
+func checkFacilities() error {
+	// 完成の記録がない入庫は、テストがPub/Subへ直接送ったもの
+	runs, err := psql("production", "SELECT coalesce(string_agg(id::text, ','), '') FROM runs WHERE status = 'completed'")
+	if err != nil {
+		return err
+	}
+	type source struct{ database, query string }
+	for what, pair := range map[string][2]source{
+		"終わっていない製造": {
+			{"production", "SELECT count(*) FROM runs WHERE status NOT IN ('completed', 'rejected')"}, {"production", "SELECT 0"}},
+		"終わっていない販売": {
+			{"shop", "SELECT count(*) FROM sales WHERE status <> 'completed'"}, {"shop", "SELECT 0"}},
+		"在庫と入出庫の履歴が一致しない品目": {
+			{"inventory", `SELECT count(*) FROM stocks s WHERE on_hand <> (SELECT coalesce(sum(quantity), 0) FROM stock_movements m
+				WHERE m.player_id = s.player_id AND m.item_id = s.item_id)`}, {"inventory", "SELECT 0"}},
+		"製造の完成と入庫": {
+			{"production", "SELECT id, player_id, recipe, output FROM runs WHERE status = 'completed' ORDER BY id"},
+			{"inventory", "SELECT id, player_id, item_id, quantity FROM receipts WHERE id = ANY('{" + runs + "}') ORDER BY id"}},
+		"製造の開始と材料の出庫": {
+			{"production", "SELECT id, player_id FROM runs WHERE status = 'completed' ORDER BY id"},
+			{"inventory", "SELECT id, player_id FROM issues WHERE id = ANY('{" + runs + "}') AND reject_reason = '' ORDER BY id"}},
+		"販売と出庫": {
+			{"shop", "SELECT id, display_id, quantity FROM sales ORDER BY id"},
+			{"inventory", "SELECT id, reservation_id, quantity FROM reserved_issues ORDER BY id"}},
+		"販売と台帳": {
+			{"shop", "SELECT id, player_id, total FROM sales ORDER BY id"},
+			{"wallet", `SELECT p.id, p.player_id, e.amount FROM payouts p JOIN ledger_entries e ON e.payout_id = p.id
+				WHERE p.purpose = 'shop_sale' ORDER BY p.id`}},
+	} {
+		var got [2]string
+		for i, s := range pair {
+			if got[i], err = psql(s.database, s.query); err != nil {
+				return err
+			}
+		}
+		if got[0] == "" || got[0] != got[1] {
+			return fmt.Errorf("%s:\n%s\n--- want ---\n%s", what, got[0], got[1])
 		}
 	}
 	return nil
