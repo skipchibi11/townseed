@@ -1,9 +1,9 @@
 import { useEffect, useRef } from "react";
 import type { CropId } from "./api";
-import type { TileLook } from "./game";
+import type { Facilities, TileLook } from "./game";
 import type { TownScene } from "./TownScene";
 
-export type Tile = { id: string; x: number; y: number; look: TileLook; crop?: CropId };
+export type Tile = { id: string; x: number; y: number; look: TileLook; crop?: CropId; facilities?: Facilities };
 
 type Props = { tiles: Tile[]; selected: string | null; onSelect: (id: string) => void };
 

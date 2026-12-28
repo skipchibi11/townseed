@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import type { Account, Api, Player } from "./api";
-import { advance, fieldLook, formatGameTime, formatMoney } from "./game";
+import { advance, facilitiesLook, fieldLook, formatGameTime, formatMoney } from "./game";
 import { HistoryPanel } from "./HistoryPanel";
 import { MarketPanel } from "./MarketPanel";
 import { ParcelPanel } from "./ParcelPanel";
@@ -28,16 +28,26 @@ export function TownView({ api, player, onLogout }: Props) {
   const parcels = town?.parcels;
   // 時刻が進んでも、見た目が変わらなければ地図を描き直さない
   const looks = JSON.stringify((town?.fields ?? []).map((f) => [f.parcelId, fieldLook(f, now), f.planting?.crop]));
+  const facilities = JSON.stringify(
+    (town?.parcels ?? []).flatMap(({ id, ownership, use }) => {
+      if (ownership !== "mine" || use !== "business") return [];
+      const workshop = town?.production?.workshops.find((w) => w.parcelId === id);
+      const shop = town?.retail?.shops.find((s) => s.parcelId === id);
+      return [[id, facilitiesLook(workshop, shop)]];
+    }),
+  );
 
   const tiles = useMemo<Tile[]>(() => {
     const fields = new Map((JSON.parse(looks) as [string, Tile["look"], Tile["crop"]][]).map(([id, look, crop]) => [id, { look, crop }]));
-    return (parcels ?? []).map(({ id, x, y, terrain, ownership, price }) => {
+    const businesses = new Map(JSON.parse(facilities) as [string, Tile["facilities"]][]);
+    return (parcels ?? []).map(({ id, x, y, terrain, ownership, use, price }) => {
       if (terrain === "water") return { id, x, y, look: "water" };
+      if (ownership === "mine" && use === "business") return { id, x, y, look: "business", facilities: businesses.get(id) };
       if (ownership === "mine") return { id, x, y, look: "owned", ...fields.get(id) };
       if (ownership === "other") return { id, x, y, look: "other" };
       return { id, x, y, look: price === null ? "grass" : "sale" };
     });
-  }, [parcels, looks]);
+  }, [parcels, looks, facilities]);
 
   if (!town) return <p role="status">{offline ? "サーバーに接続できません。再接続しています" : "街を読み込んでいます"}</p>;
 

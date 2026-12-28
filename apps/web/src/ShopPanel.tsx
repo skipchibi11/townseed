@@ -1,6 +1,6 @@
 import { type FormEvent, useState } from "react";
 import type { Display, Parcel, Retail, Shop } from "./api";
-import { DAY, formatDuration, formatMoney, itemName, parseAmount } from "./game";
+import { DAY, formatDuration, formatMoney, isDisplayActive, itemName, parseAmount } from "./game";
 import type { Town, useTown } from "./useTown";
 
 type Actions = Pick<ReturnType<typeof useTown>, "busy" | "installShop" | "placeDisplay" | "withdrawDisplay">;
@@ -44,11 +44,11 @@ export function ShopPanel({ town, now, parcel, actions }: Props) {
                 {display?.status === "open" && (
                   <button type="button" disabled={actions.busy} onClick={() => actions.withdrawDisplay(display.id)}>棚{shelf}を取り下げる</button>
                 )}
-                {!(display && isActive(display)) && editing !== shelf && (
+                {!(display && isDisplayActive(display)) && editing !== shelf && (
                   <button type="button" onClick={() => setEditing(shelf)}>棚{shelf}に並べる</button>
                 )}
               </div>
-              {!(display && isActive(display)) && editing === shelf && (
+              {!(display && isDisplayActive(display)) && editing === shelf && (
                 <PlaceForm town={town} retail={retail} shop={shop} shelf={shelf} actions={actions} onDone={() => setEditing(null)} />
               )}
             </li>
@@ -58,8 +58,6 @@ export function ShopPanel({ town, now, parcel, actions }: Props) {
     </>
   );
 }
-
-const isActive = ({ status }: Display) => status === "reserving" || status === "open" || status === "withdrawing";
 
 function displayStatus({ status, item, unitPrice, quantity, remaining }: Display): string {
   const sold = quantity - remaining;
@@ -85,7 +83,7 @@ export function shopSummary({ retail }: Town, parcel: Parcel): string {
   const shop = retail?.shops.find((s) => s.parcelId === parcel.id);
   if (!retail || !shop || shop.status === "cancelled") return "";
   if (shop.status === "pending") return "店舗を設置中";
-  return `棚は${shop.displays.filter(isActive).length}/${retail.shelves}を使用中`;
+  return `棚は${shop.displays.filter(isDisplayActive).length}/${retail.shelves}を使用中`;
 }
 
 type FormProps = { town: Town; retail: Retail; shop: Shop; shelf: number; actions: Actions; onDone: () => void };

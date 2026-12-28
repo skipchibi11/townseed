@@ -1,0 +1,22 @@
+import { defineConfig } from "@playwright/test";
+
+const url = "http://127.0.0.1:15173";
+
+// サービスのポートは、make test-browser が環境変数で渡す
+export default defineConfig({
+  testDir: "browser",
+  timeout: 60_000,
+  expect: { timeout: 15_000 },
+  fullyParallel: true,
+  forbidOnly: true,
+  reporter: "list",
+  use: {
+    baseURL: url,
+    channel: "chrome", // インストール済みのGoogle Chromeを使う
+    viewport: { width: 1200, height: 800 },
+    contextOptions: { reducedMotion: "reduce" }, // 地図の矢印を止め、絵の変化だけを比べられるようにする
+    actionTimeout: 15_000,
+    trace: "retain-on-failure",
+  },
+  webServer: { command: "npm run dev -- --mode browser --host 127.0.0.1 --port 15173 --strictPort", url, reuseExistingServer: false },
+});

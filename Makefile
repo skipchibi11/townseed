@@ -6,7 +6,7 @@ POSTGRES_PORT ?= 5432
 CREATE_DATABASES := exec -T postgres sh /docker-entrypoint-initdb.d/01-create-service-databases.sh
 E2E_COMPOSE := docker compose --project-name townseed-e2e --env-file tests/e2e/e2e.env
 
-.PHONY: help init up down reset logs web test test-web test-tools test-integration test-e2e \
+.PHONY: help init up down reset logs web test test-web test-tools test-integration test-e2e test-browser \
 	$(SERVICES:%=test-%) $(SERVICES:%=integration-%)
 
 help: ## コマンド一覧を表示する
@@ -60,8 +60,16 @@ $(SERVICES:%=integration-%): integration-%:
 	@cd services/$* && TEST_DATABASE_URL='postgres://$*:$(DB_PASSWORD)@127.0.0.1:$(POSTGRES_PORT)/$*_test?sslmode=disable' \
 		go test -race -count=1 -tags integration ./tests/
 
-test-e2e: ## 専用の環境を起動し、登録から売買までと、停止からの復旧を確認する
+# 専用の環境を起動して$(1)を実行し、成否にかかわらず片付ける
+define with_e2e
 	@$(E2E_COMPOSE) down --volumes >/dev/null 2>&1; \
-	$(E2E_COMPOSE) up --build --detach --wait --quiet-pull && (cd tests/e2e && go test -count=1 -tags e2e -v ./...); status=$$?; \
+	$(E2E_COMPOSE) up --build --detach --wait --quiet-pull && ($(1)); status=$$?; \
 	if [ $$status -ne 0 ]; then $(E2E_COMPOSE) logs --tail 50; fi; \
 	$(E2E_COMPOSE) down --volumes; exit $$status
+endef
+
+test-e2e: ## 専用の環境を起動し、登録から売買までと、停止からの復旧を確認する
+	$(call with_e2e,cd tests/e2e && go test -count=1 -tags e2e -v ./...)
+
+test-browser: ## 専用の環境とWebを起動し、Google Chromeで画面の操作を確認する（test-e2eと同時に実行しない）
+	$(call with_e2e,set -a && . ./tests/e2e/e2e.env && set +a && cd apps/web && npm run test:browser)

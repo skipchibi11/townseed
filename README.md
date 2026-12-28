@@ -51,12 +51,15 @@ make web        # Webの開発サーバー
 make -j4 test              # 単体テスト、契約の検査、Webのビルド（Docker不要）
 make -j4 test-integration  # PostgreSQLとの結合テスト（先に make up）
 make test-e2e              # 専用の環境を起動し、登録から売買までと、停止からの復旧を確認
+make test-browser          # 専用の環境とWebを起動し、画面の操作を確認（Google Chromeが必要）
 ```
+
+`make test-e2e` と `make test-browser` は同じ専用の環境を使うため、1つずつ実行してください。`make test-browser` が失敗したときの記録は `apps/web/test-results/` に残ります。
 
 ## 構成
 
 ```text
-apps/web/            React + TypeScript + Vite
+apps/web/            React + TypeScript + Vite（browser/ は画面の操作のテスト）
 services/            Goサービス（player、land、inventory、farm、wallet、market、production、shop）
 tools/devidp/        開発用IdP（ローカル専用）
 tests/e2e/           全サービスを通したテスト

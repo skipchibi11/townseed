@@ -1,5 +1,5 @@
 import type { CropId } from "./api";
-import type { TileLook } from "./game";
+import type { Facilities, TileLook } from "./game";
 
 // マスのドット絵。1ドットずつ塗るだけで、Phaserには依存しない。
 
@@ -204,7 +204,7 @@ export function flowersOnly(variant: number): number {
   return 6 + (variant % 4);
 }
 
-export function paintTile(c: Dots, look: TileLook, crop: CropId | undefined, variant: number) {
+export function paintTile(c: Dots, look: Exclude<TileLook, "business">, crop: CropId | undefined, variant: number) {
   const water = look === "water";
   ground(c, water);
   if (water) return paintWater(c, variant);
@@ -229,6 +229,111 @@ export function paintTile(c: Dots, look: TileLook, crop: CropId | undefined, var
   for (const [x, y] of [[32, 13], [19, 19], [45, 19], [32, 26]] as const) {
     dot(c, "#6b4129", x - 6, TILE_TOP + y - 1, 12, 2);
     stamp(c, art, x, TILE_TOP + y);
+  }
+}
+
+/** 自分の商工業地。加工場は左、店舗は右に置き、空いている側は石畳のまま残す。 */
+export function paintBusiness(c: Dots, { workshop, shop }: Facilities) {
+  ground(c, false);
+  for (let row = 2; row < TILE_H - 2; row++) {
+    const half = halfWidth(row) - 4;
+    dot(c, "#d8cdb8", CX - half, TILE_TOP + row, half * 2);
+    // 石畳の目地。ひし形の辺と平行に引く
+    for (let x = CX - half; x < CX + half; x++) {
+      if ((x + row * 2) % 16 < 2 || (x - row * 2 + 128) % 16 < 2) dot(c, "#c2b59c", x, TILE_TOP + row);
+    }
+  }
+  fence(c);
+  if (workshop) paintWorkshop(c, 18, workshop === "working");
+  if (shop) paintShop(c, 46, shop === "stocked");
+}
+
+const FACILITY = 13; // 設備の横幅の半分
+const FACILITY_BASE = TILE_TOP + 23; // 設備の手前の角
+
+function walls(c: Dots, cx: number, height: number, left: string, right: string) {
+  for (let d = 0; d < FACILITY; d++) {
+    const y = FACILITY_BASE - Math.floor(d / 2);
+    for (const [x, color] of [[cx - 1 - d, left], [cx + d, right]] as const) {
+      dot(c, color, x, y - height, 1, height);
+      dot(c, "#8b8172", x, y - 1, 1, 2);
+    }
+  }
+}
+
+function paintWorkshop(c: Dots, cx: number, working: boolean) {
+  const base = FACILITY_BASE;
+  walls(c, cx, 14, "#d98a66", "#b5654a");
+  for (let d = 0; d < FACILITY; d++) {
+    for (const up of [5, 9]) {
+      dot(c, "#c27453", cx - 1 - d, base - Math.floor(d / 2) - up);
+      dot(c, "#9c533c", cx + d, base - Math.floor(d / 2) - up);
+    }
+  }
+  // 左の壁に大きな扉、右の壁に窓。製造中は窓に火の色がともる
+  for (let i = 0; i < 6; i++) {
+    const y = base - Math.floor((3 + i) / 2);
+    dot(c, "#5b4636", cx - 4 - i, y - 9, 1, 9);
+    if (i > 0 && i < 5) dot(c, i % 2 ? "#8c6a4c" : "#7a5a40", cx - 4 - i, y - 8, 1, 8);
+    dot(c, "#5b4636", cx + 3 + i, y - 10, 1, 6);
+    if (i > 0 && i < 5) dot(c, working ? "#ffc34d" : "#6f8796", cx + 3 + i, y - 9, 1, 4);
+  }
+
+  dot(c, "#7d4334", cx + 5, base - 37, 5, 17);
+  dot(c, "#b5654a", cx + 5, base - 37, 2, 17);
+  dot(c, "#5b4636", cx + 4, base - 38, 7, 2);
+  const reach = FACILITY + 2;
+  const front = base - 12;
+  const apex = front - 15;
+  for (let d = 0; d < reach; d++) {
+    const top = apex + Math.round((d * 7) / reach);
+    const bottom = front - Math.floor(d / 2);
+    for (let y = top; y <= bottom; y++) {
+      const line = (y + Math.floor(d / 2) - apex) % 4 === 3 || y === bottom;
+      dot(c, line ? "#6d8798" : "#91abb9", cx - 1 - d, y);
+      dot(c, line ? "#465c6b" : "#6d8798", cx + d, y);
+    }
+  }
+  if (!working) return;
+  for (const [dx, up, r] of [[8, 42, 3], [11, 48, 4], [7, 55, 4]] as const) {
+    disc(c, "#c9ced2", cx + dx, base - up, r);
+    disc(c, "#f4f6f6", cx + dx - 1, base - up - 1, r - 1);
+  }
+}
+
+function paintShop(c: Dots, cx: number, stocked: boolean) {
+  const base = FACILITY_BASE;
+  const height = 19;
+  walls(c, cx, height, "#fff3d6", "#ecd3a8");
+  // 平らな屋根
+  for (let d = 0; d < FACILITY; d++) {
+    const half = Math.floor(d / 2);
+    const top = base - height - FACILITY + half;
+    const bottom = base - height - half;
+    for (const x of [cx - 1 - d, cx + d]) {
+      dot(c, "#7fb8a4", x, top, 1, bottom - top + 1);
+      dot(c, "#fffdf0", x, top, 1, 2);
+      dot(c, "#fffdf0", x, bottom - 1, 1, 2);
+    }
+  }
+  // 左の壁に商品の台、右の壁に扉
+  for (let i = 0; i < 9; i++) {
+    const y = base - Math.floor((2 + i) / 2);
+    dot(c, "#6e4a30", cx - 3 - i, y - 10, 1, 7);
+    dot(c, "#b5764a", cx - 3 - i, y - 4, 1, 3);
+    if (stocked && i % 3 < 2) dot(c, ["#f58a34", "#e8493f", "#ffd95c"][Math.floor(i / 3)]!, cx - 3 - i, y - 7, 1, 3);
+  }
+  for (let i = 0; i < 6; i++) {
+    const y = base - Math.floor((4 + i) / 2);
+    dot(c, "#6e4a30", cx + 4 + i, y - 10, 1, 10);
+    if (i > 0 && i < 5) dot(c, "#5f98cf", cx + 4 + i, y - 9, 1, 8);
+  }
+  // 紅白の日よけ
+  for (let d = 0; d < FACILITY + 1; d++) {
+    const y = base - 15 - Math.floor(d / 2);
+    const red = d % 6 < 3;
+    dot(c, red ? "#e8493f" : "#fffdf0", cx - 1 - d, y, 1, 6);
+    dot(c, red ? "#b93a38" : "#e6dcc4", cx + d, y, 1, 6);
   }
 }
 

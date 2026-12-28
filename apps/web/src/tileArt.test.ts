@@ -1,21 +1,26 @@
 import { expect, test } from "vitest";
 import type { CropId } from "./api";
-import { cropNames, type TileLook } from "./game";
-import { ART_H, paintTile, TILE_W, tileVariant } from "./tileArt";
+import { cropNames, type Facilities } from "./game";
+import { ART_H, type Dots, paintBusiness, paintTile, TILE_W, tileVariant } from "./tileArt";
 
-function paint(look: TileLook, crop?: CropId, variant = 0): string {
+type Look = Parameters<typeof paintTile>[1];
+
+function record(name: string, draw: (dots: Dots) => void): string {
   const dots = new Map<string, unknown>();
   const canvas = {
     fillStyle: "" as unknown,
     fillRect(x: number, y: number, w: number, h: number) {
       for (const value of [x, y, w, h]) expect(Number.isInteger(value)).toBe(true);
-      expect(x >= 0 && y >= 0 && x + w <= TILE_W && y + h <= ART_H, `${look} ${crop} ${variant}: ${x},${y},${w},${h}`).toBe(true);
+      expect(x >= 0 && y >= 0 && x + w <= TILE_W && y + h <= ART_H, `${name}: ${x},${y},${w},${h}`).toBe(true);
       for (let i = 0; i < w; i++) for (let j = 0; j < h; j++) dots.set(`${x + i},${y + j}`, this.fillStyle);
     },
   };
-  paintTile(canvas, look, crop, variant);
+  draw(canvas);
   return JSON.stringify([...dots].sort(([a], [b]) => (a < b ? -1 : 1)));
 }
+
+const paint = (look: Look, crop?: CropId, variant = 0) =>
+  record(`${look} ${crop} ${variant}`, (dots) => paintTile(dots, look, crop, variant));
 
 const crops = Object.keys(cropNames) as CropId[];
 
@@ -28,6 +33,15 @@ test("どの絵も枠からはみ出さない", () => {
   for (const look of ["grass", "sale", "water", "owned", "other"] as const) {
     for (let variant = 0; variant < 16; variant++) paint(look, undefined, variant);
   }
+});
+
+test("商工業地は、設備の組み合わせと状態ごとに絵が異なり、枠からはみ出さない", () => {
+  const arts = ([undefined, "idle", "working"] as Facilities["workshop"][]).flatMap((workshop) =>
+    ([undefined, "empty", "stocked"] as Facilities["shop"][]).map((shop) =>
+      record(`business ${workshop} ${shop}`, (dots) => paintBusiness(dots, { workshop, shop })),
+    ),
+  );
+  expect(new Set([...arts, paint("owned")]).size).toBe(10);
 });
 
 test("絵の種類は座標だけで決まる", () => {

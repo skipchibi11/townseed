@@ -1,4 +1,4 @@
-import type { CropId, Field, GameTime, LandUse, Listing, Order, Planting, Transaction } from "./api";
+import type { CropId, Display, Field, GameTime, LandUse, Listing, Order, Planting, Run, Shop, Transaction, Workshop } from "./api";
 
 export const DAY = 24 * 60 * 60;
 
@@ -122,7 +122,7 @@ export function transactionName({ reason, amount }: Transaction): string {
   }
 }
 
-export type TileLook = "grass" | "sale" | "water" | "owned" | "other" | "soil" | "sprout" | "growing" | "mature";
+export type TileLook = "grass" | "sale" | "water" | "owned" | "business" | "other" | "soil" | "sprout" | "growing" | "mature";
 
 export function fieldLook(field: Field | undefined, now: number): TileLook {
   if (!field) return "owned";
@@ -130,4 +130,21 @@ export function fieldLook(field: Field | undefined, now: number): TileLook {
   const progress = growth(field.planting, now);
   if (progress >= 1) return "mature";
   return progress >= 0.4 ? "growing" : "sprout";
+}
+
+/** 製造が終わっていないか。 */
+export const isRunActive = ({ status }: Run) => status === "awaiting_materials" || status === "in_progress" || status === "storing";
+
+/** 棚を使っているか。 */
+export const isDisplayActive = ({ status }: Display) => status === "reserving" || status === "open" || status === "withdrawing";
+
+/** 地図に描く設備。設置の手続きが終わるまでは描かない。 */
+export type Facilities = { workshop?: "idle" | "working"; shop?: "empty" | "stocked" };
+
+export function facilitiesLook(workshop: Workshop | undefined, shop: Shop | undefined): Facilities {
+  const installed = (facility: Workshop | Shop) => facility.status === "paying" || facility.status === "ready";
+  return {
+    ...(workshop && installed(workshop) && { workshop: workshop.run && isRunActive(workshop.run) ? "working" : "idle" }),
+    ...(shop && installed(shop) && { shop: shop.displays.some(isDisplayActive) ? "stocked" : "empty" }),
+  };
 }

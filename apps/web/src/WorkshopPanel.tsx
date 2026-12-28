@@ -1,6 +1,6 @@
 import { type FormEvent, useState } from "react";
 import type { Parcel, Recipe, Run, Workshop } from "./api";
-import { formatDuration, formatMoney, itemName, parseAmount, progress } from "./game";
+import { formatDuration, formatMoney, isRunActive, itemName, parseAmount, progress } from "./game";
 import type { Town, useTown } from "./useTown";
 
 const MAX_BATCHES = 10;
@@ -29,7 +29,7 @@ export function WorkshopPanel({ town, now, parcel, actions }: Props) {
   }
   if (workshop.status === "pending") return <p>加工場の設置の手続き中です</p>;
   const { run } = workshop;
-  if (run && isActive(run)) return <Running run={run} now={now} rate={town.gameTime.rate} />;
+  if (run && isRunActive(run)) return <Running run={run} now={now} rate={town.gameTime.rate} />;
   return (
     <>
       {run?.status === "completed" && <p>{itemName(run.recipe)}{run.output}個が完成し、在庫に入りました</p>}
@@ -39,14 +39,12 @@ export function WorkshopPanel({ town, now, parcel, actions }: Props) {
   );
 }
 
-const isActive = (run: Run) => run.status === "awaiting_materials" || run.status === "in_progress" || run.status === "storing";
-
 /** 区画の一覧に出す、加工場の状態。なければ空になる。 */
 export function workshopSummary(town: Town, parcel: Parcel, now: number): string {
   const workshop = town.production?.workshops.find((w) => w.parcelId === parcel.id);
   if (!town.production || !workshop || workshop.status === "cancelled") return "";
   if (workshop.status === "pending") return "加工場を設置中";
-  if (!workshop.run || !isActive(workshop.run)) return "加工場は空いています";
+  if (!workshop.run || !isRunActive(workshop.run)) return "加工場は空いています";
   return `${itemName(workshop.run.recipe)} ${remaining(workshop.run, now, town.gameTime.rate)}`;
 }
 

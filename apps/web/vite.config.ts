@@ -18,8 +18,10 @@ export default defineConfig(({ mode }) => {
   );
   return {
     plugins: [react()],
+    // 開発サーバーを動かしたままブラウザのテストを実行できるよう、キャッシュを分ける
+    cacheDir: mode === "browser" ? "node_modules/.vite-browser" : undefined,
     server: { proxy },
     build: { chunkSizeWarningLimit: 1600 }, // Phaserは分割して遅延読み込みする
-    test: { environment: "happy-dom" },
+    test: { environment: "happy-dom", include: ["src/**/*.test.{ts,tsx}"] },
   };
 });

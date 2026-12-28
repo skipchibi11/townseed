@@ -1,0 +1,34 @@
+name: browser
+
+on:
+  push:
+    branches: [main]
+    paths: &paths
+      - apps/web/**
+      - services/**
+      - infrastructure/docker/**
+      - tests/e2e/e2e.env
+      - tools/devidp/**
+      - docker-compose.yml
+      - .nvmrc
+      - Makefile
+      - .github/workflows/browser.yml
+  pull_request:
+    paths: *paths
+
+permissions:
+  contents: read
+
+jobs:
+  browser:
+    runs-on: ubuntu-latest # Google Chromeを含む
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+          cache-dependency-path: apps/web/package-lock.json
+      - run: npm ci
+        working-directory: apps/web
+      - run: make test-browser

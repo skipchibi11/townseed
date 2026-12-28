@@ -1,7 +1,7 @@
 import * as Phaser from "phaser";
 import type { TileLook } from "./game";
 import type { Tile } from "./TownMap";
-import { ART_H, type Dots, flowersOnly, paintArrow, paintMarker, paintTile, TILE_H, TILE_TOP, TILE_W, tileVariant } from "./tileArt";
+import { ART_H, type Dots, flowersOnly, paintArrow, paintBusiness, paintMarker, paintTile, TILE_H, TILE_TOP, TILE_W, tileVariant } from "./tileArt";
 
 // ドットの大きさをそろえるため、等倍以上は整数倍だけにする。0.5は狭い画面で街全体を見るため
 const ZOOMS = [0.5, 1, 2, 3, 4, 6, 9];
@@ -43,6 +43,10 @@ export class TownScene extends Phaser.Scene {
       this.pressed = true;
       this.dragged = false;
     });
+    // マスの選択の後に届く。押した記録を残すと、次に地図の外のボタンを押したとき、その下のマスを選んでしまう
+    this.input.on("pointerup", () => {
+      this.pressed = false;
+    });
     this.input.on("pointermove", (pointer: Phaser.Input.Pointer) => this.drag(pointer));
     this.input.on("wheel", (pointer: Phaser.Input.Pointer, _over: unknown, _dx: number, dy: number) => {
       this.wheel += dy;
@@ -77,7 +81,8 @@ export class TownScene extends Phaser.Scene {
       sprite.setTexture(texture);
       if (tile.id === selected) {
         this.marker.setPosition(x, y).setVisible(true);
-        this.arrow.setY(scenery.has(tile.look) && tile.look !== "water" ? -TILE_TOP + 4 : -14);
+        const tall = tile.look === "business" ? tile.facilities?.workshop || tile.facilities?.shop : scenery.has(tile.look) && tile.look !== "water";
+        this.arrow.setY(tall ? -TILE_TOP + 4 : -14);
       }
     }
     if (selected !== this.selected && this.marker.visible) this.reveal(this.selected === null);
@@ -129,11 +134,15 @@ export class TownScene extends Phaser.Scene {
     this.cameras.main.setZoom(ZOOMS[this.zoomIndex]!).centerOn(this.center.x, this.center.y);
   }
 
-  private tileTexture({ x, y, look, crop }: Tile, mine: Set<string>): string {
+  private tileTexture({ x, y, look, crop, facilities }: Tile, mine: Set<string>): string {
     let variant = tileVariant(x, y);
     // 自分の畑が木に隠れないようにする
     if ((look === "grass" || look === "sale") && [-1, 0, 1].some((dx) => [-1, 0, 1].some((dy) => mine.has(`${x + dx},${y + dy}`)))) {
       variant = flowersOnly(variant);
+    }
+    if (look === "business") {
+      const { workshop, shop } = facilities ?? {};
+      return this.texture(`business-${workshop ?? ""}-${shop ?? ""}`, TILE_W, ART_H, (dots) => paintBusiness(dots, { workshop, shop }));
     }
     return this.texture(`${look}-${crop ?? ""}-${variant}`, TILE_W, ART_H, (dots) => paintTile(dots, look, crop, variant));
   }

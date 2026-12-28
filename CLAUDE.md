@@ -8,6 +8,7 @@
 - `make -j4 test`: 単体テスト、契約の検査、Webのビルド
 - `make -j4 test-integration`: DB結合テスト（`make up` が必要）。`<サービス>_test` データベースだけを使う
 - `make test-e2e`: 専用の環境での通しテスト。開発用のデータには触れない
+- `make test-browser`: 同じ専用の環境での画面の操作のテスト。`make test-e2e` と同時に実行しない
 - `make reset`: 開発用のデータをすべて消す。実行前にユーザーへ確認する
 - Node.jsは `.nvmrc` の版を使う
 
