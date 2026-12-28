@@ -28,10 +28,10 @@ type population struct {
 	now     time.Time
 }
 
-// newPopulation の時計は10日目の途中から始まり、現実の1時間がゲーム内の1日になる。
+// newPopulation の時計は10日目の12時から始まり、現実の1時間がゲーム内の1日になる。
 func newPopulation(t *testing.T) *population {
 	epoch := time.Date(2026, 12, 28, 0, 0, 0, 0, time.UTC)
-	p := &population{T: t, pool: openDatabase(t, "days, owned_parcels, outbox, processed_events"), now: epoch.Add(10*time.Hour + 30*time.Minute)}
+	p := &population{T: t, pool: openDatabase(t, "purchases, days, owned_parcels, outbox, processed_events"), now: epoch.Add(10*time.Hour + 30*time.Minute)}
 	p.service = application.NewService(persistence.NewStore(p.pool), func() time.Time { return p.now }, domain.Calendar{Epoch: epoch, Rate: 24})
 	p.handler = httpapi.NewHandler(p.service, p.pool, authenticate, slog.New(slog.DiscardHandler))
 	return p
@@ -58,16 +58,41 @@ func (p *population) send(eventType, format string, args ...any) {
 
 func (p *population) advance(want int) {
 	p.Helper()
-	if n, err := p.service.AdvanceDays(p.Context()); err != nil || n != want {
+	if n, err := p.service.Advance(p.Context()); err != nil || n != want {
 		p.Fatalf("advanced %d days, %v; want %d", n, err, want)
 	}
 }
 
-func (p *population) shop(wanted, bought int) {
+// issue は、今日の発行を終える。
+func (p *population) issue() {
 	p.Helper()
-	if _, err := p.pool.Exec(p.Context(), "UPDATE days SET wanted = $1, bought = $2 WHERE date = (SELECT max(date) FROM days)", wanted, bought); err != nil {
+	var id string
+	if err := p.pool.QueryRow(p.Context(), "SELECT allowance_id::text FROM days WHERE issued IS NULL").Scan(&id); err != nil {
 		p.Fatal(err)
 	}
+	p.send("wallet.allowance_completed.v1", `{"allowanceId":%q,"issued":600}`, id)
+}
+
+// waiting は、結果を待つ買い物のIDと、欲しい数の合計を返す。
+func (p *population) waiting() (id string, wanted int64) {
+	p.Helper()
+	err := p.pool.QueryRow(p.Context(), `SELECT p.id::text, sum((i->>'quantity')::bigint)::bigint FROM purchases p
+		JOIN outbox o ON o.aggregate_id = p.id::text AND o.id = (SELECT max(id) FROM outbox WHERE aggregate_id = p.id::text),
+		jsonb_array_elements(envelope->'data'->'items') i WHERE bought IS NULL GROUP BY 1`).Scan(&id, &wanted)
+	if err != nil {
+		p.Fatal(err)
+	}
+	return id, wanted
+}
+
+// buy は、待っている買い物でboughtだけ買えたことにする。
+func (p *population) buy(want, bought int64) {
+	p.Helper()
+	id, wanted := p.waiting()
+	if wanted != want {
+		p.Fatalf("wanted %d, want %d", wanted, want)
+	}
+	p.send("shop.purchase_completed.v1", `{"purchaseId":%q,"bought":%d}`, id, bought)
 }
 
 func (p *population) expect(want string) {
@@ -98,55 +123,105 @@ func TestPopulation(t *testing.T) {
 	p.send("land.parcel_owner_changed.v1", `{"parcelId":%q,"ownerId":"bob","use":"farmland","version":2}`, parcel)
 	p.expect(`{"limit":25,"population":20,"satisfaction":null}`)
 
-	p.shop(20, 12)
-	p.now = p.now.Add(29 * time.Minute)
+	// 住民は、発行を受け取ってから、過ぎた時間の分をまとめて買う
+	if n := count(t, p.pool, "SELECT count(*) FROM purchases"); n != 0 {
+		t.Fatal("residents shopped before the allowance")
+	}
+	p.issue()
 	p.advance(0)
-	p.now = p.now.Add(time.Minute)
+	p.advance(0)
+	p.buy(10, 6)
+	p.advance(0)
+	p.expect(`{"limit":25,"population":20,"satisfaction":null}`)
+
+	// 日付が変わっても、残りの分の結果が届くまで次の日へ進まない
+	p.now = p.now.Add(30 * time.Minute)
+	p.advance(0)
+	p.expect(`{"limit":25,"population":20,"satisfaction":null}`)
+	p.buy(10, 6)
 	p.advance(1)
 	p.expect(`{"limit":25,"population":21,"satisfaction":60}`)
-	p.shop(21, 6)
+	p.issue()
 	p.now = p.now.Add(time.Hour)
+	p.advance(0)
+	p.buy(21, 6)
 	p.advance(1)
 	p.expect(`{"limit":25,"population":20,"satisfaction":28}`)
-	// 買い物の記録がない日は、増減しない
-	p.now = p.now.Add(time.Hour)
-	p.advance(1)
-	p.expect(`{"limit":25,"population":20,"satisfaction":null}`)
 }
 
-// 停止中に過ぎた日は、複数の処理が同時に動いても1回ずつ始まり、発行も1日に1回だけ依頼する。
+// 1時間ごとに分けて買っても、1日の合計は需要に一致する。
+func TestHourlyPurchases(t *testing.T) {
+	p := newPopulation(t)
+	p.now = p.now.Truncate(time.Hour)
+	p.advance(1)
+	p.issue()
+	for range 24 {
+		p.now = p.now.Add(time.Hour / 24)
+		p.advance(0)
+		if n := count(t, p.pool, "SELECT count(*) FROM purchases WHERE bought IS NULL"); n == 1 {
+			id, wanted := p.waiting()
+			if wanted > 5 {
+				t.Fatalf("wanted %d in an hour", wanted)
+			}
+			p.send("shop.purchase_completed.v1", `{"purchaseId":%q,"bought":%d}`, id, wanted)
+		}
+	}
+	p.advance(1)
+	p.expect(`{"limit":20,"population":20,"satisfaction":100}`) // 上限に達していて増えない
+	if n := count(t, p.pool, "SELECT count(*) FROM days WHERE date = 10 AND wanted = 20 AND bought = 20 AND hours = 24"); n != 1 {
+		t.Fatal("the day does not match the demand")
+	}
+}
+
+// 停止中に過ぎた日は、複数の処理が同時に動いても1日ずつ進み、発行も買い物も1回だけ依頼する。
 func TestAdvanceAfterDowntime(t *testing.T) {
 	p := newPopulation(t)
 	p.advance(1)
-	p.now = p.now.Add(50 * time.Hour)
-	var wg sync.WaitGroup
-	var mu sync.Mutex
-	total := 0
+	p.now = p.now.Add(5 * time.Hour)
+	together := func() (total int) {
+		t.Helper()
+		var wg sync.WaitGroup
+		var mu sync.Mutex
+		for range 5 {
+			wg.Go(func() {
+				n, err := p.service.Advance(t.Context())
+				if err != nil {
+					t.Error(err)
+				}
+				mu.Lock()
+				defer mu.Unlock()
+				total += n
+			})
+		}
+		wg.Wait()
+		return total
+	}
 	for range 5 {
-		wg.Go(func() {
-			n, err := p.service.AdvanceDays(t.Context())
-			if err != nil {
-				t.Error(err)
-			}
-			mu.Lock()
-			defer mu.Unlock()
-			total += n
-		})
+		if n := together(); n != 0 {
+			t.Fatalf("advanced %d days without the allowance", n)
+		}
+		p.issue()
+		if n := together(); n != 0 {
+			t.Fatalf("advanced %d days without the purchase", n)
+		}
+		p.buy(20, 0)
+		if n := together(); n != 1 {
+			t.Fatalf("advanced %d days, want 1", n)
+		}
 	}
-	wg.Wait()
-	if total != 50 {
-		t.Fatalf("advanced %d days, want 50", total)
-	}
-	if n := count(t, p.pool, "SELECT count(*) FROM days WHERE date BETWEEN 10 AND 60"); n != 51 {
-		t.Fatalf("days = %d, want 51", n)
+	p.issue()
+	together()
+	p.buy(10, 0) // 今日の12時までの分
+	if n := count(t, p.pool, "SELECT count(*) FROM days WHERE date BETWEEN 10 AND 15"); n != 6 {
+		t.Fatalf("days = %d, want 6", n)
 	}
 	if n := count(t, p.pool, `SELECT count(DISTINCT d.date) FROM days d JOIN outbox o ON o.aggregate_id = d.allowance_id::text
 		WHERE o.envelope->>'eventType' = 'wallet.allowance_requested.v1'
-		AND o.envelope->'data' = jsonb_build_object('allowanceId', d.allowance_id, 'amount', 600, 'limit', 4200)`); n != 51 {
-		t.Fatalf("days with a request = %d, want 51", n)
+		AND o.envelope->'data' = jsonb_build_object('allowanceId', d.allowance_id, 'amount', 600, 'limit', 4200)`); n != 6 {
+		t.Fatalf("days with a request = %d, want 6", n)
 	}
-	if n := count(t, p.pool, "SELECT count(*) FROM outbox"); n != 51 {
-		t.Fatalf("requests = %d, want 51", n)
+	if n := count(t, p.pool, "SELECT count(*) FROM outbox"); n != 12 {
+		t.Fatalf("requests = %d, want 12", n)
 	}
 }
 
@@ -177,15 +252,38 @@ func TestResendStalled(t *testing.T) {
 	if n := count(t, p.pool, "SELECT count(*) FROM days WHERE issued = 0"); n != 1 {
 		t.Fatal("result is not saved")
 	}
+
+	p.advance(0)
+	purchase, wanted := p.waiting()
+	resend(0)
+	p.now = p.now.Add(application.StalledAfter)
+	resend(1)
+	resend(0)
+	if n := count(t, p.pool, "SELECT count(DISTINCT envelope->'data') FROM outbox WHERE aggregate_id = $1", purchase); n != 1 {
+		t.Fatalf("purchase was resent with %d different contents", n)
+	}
+	p.send("shop.purchase_completed.v1", `{"purchaseId":%q,"bought":3}`, uuid.New().String()) // 知らないID
+	p.buy(wanted, 3)
+	p.now = p.now.Add(application.StalledAfter)
+	resend(0)
+	if n := count(t, p.pool, "SELECT count(*) FROM days WHERE wanted = $1 AND bought = 3", wanted); n != 1 {
+		t.Fatal("purchase is not recorded once")
+	}
 }
 
 func TestDatabaseConstraints(t *testing.T) {
 	p := newPopulation(t)
 	p.advance(1)
+	p.issue()
+	p.advance(0)
 	for name, statement := range map[string]string{
-		"下限を下回る人口":    "UPDATE days SET population = 19",
-		"欲しい数を超える買い物": "UPDATE days SET bought = 1",
-		"同じ日の2つ目の記録":  "INSERT INTO days SELECT date, population, wanted, bought, gen_random_uuid(), issued, requested_at FROM days",
+		"下限を下回る人口":     "UPDATE days SET population = 19",
+		"欲しい数を超える買い物":  "UPDATE days SET bought = 1",
+		"同じ日の2つ目の記録":   "INSERT INTO days SELECT date, population, wanted, bought, gen_random_uuid(), issued, requested_at, hours FROM days",
+		"24時間を超える買い物":  "UPDATE days SET hours = 25",
+		"同時に待つ2つ目の買い物": "INSERT INTO purchases SELECT gen_random_uuid(), date, 20, 21, 1, NULL, requested_at FROM purchases",
+		"同じ時間の2つ目の買い物": "INSERT INTO purchases SELECT gen_random_uuid(), date, from_hour, to_hour, wanted, 0, requested_at FROM purchases",
+		"欲しい数より多く買えた":  "UPDATE purchases SET bought = wanted + 1",
 	} {
 		if _, err := p.pool.Exec(t.Context(), statement); err == nil {
 			t.Errorf("%s is allowed", name)

@@ -112,15 +112,15 @@ export type Shop = {
   displays: Display[];
 };
 
-/** 自分の店舗と、店舗の規則。dailyDemandは、街の客が1日に1つの棚から買う数の上限。 */
-export type Retail = { price: number; shelves: number; dailyDemand: number; shops: Shop[]; goods: Goods[] };
+/** 自分の店舗と、店舗の規則。 */
+export type Retail = { price: number; shelves: number; shops: Shop[]; goods: Goods[] };
 
 /** 全員に見える街の様子。所有者、在庫、売り上げは含まない。 */
 export type Scenery = {
   /** 作物がなければ、crop、startedAt、maturesAtはnull。 */
   fields: { parcelId: string; crop: CropId | null; startedAt: number | null; maturesAt: number | null }[];
   workshops: { parcelId: string; working: boolean }[];
-  /** visitsは、街の客が買い物に来た回数の合計。 */
+  /** visitsは、住民が買い物に来た回数の合計。 */
   shops: { parcelId: string; stocked: boolean; visits: number }[];
 };
 
@@ -202,11 +202,11 @@ export function createApi(token: string) {
     startRun: (workshopId: string, recipe: string, batches: number, key: string) =>
       post<Run>(`/production/v1/workshops/${workshopId}/runs`, key, { recipe, batches }),
     async retail(): Promise<Retail> {
-      const [{ price, shelves, dailyDemand, shops }, { goods }] = await Promise.all([
+      const [{ price, shelves, shops }, { goods }] = await Promise.all([
         call<Omit<Retail, "goods">>("GET", "/shop/v1/shops"),
         call<{ goods: Goods[] }>("GET", "/shop/v1/goods"),
       ]);
-      return { price, shelves, dailyDemand, shops, goods };
+      return { price, shelves, shops, goods };
     },
     installShop: (parcelId: string, key: string) => post<Shop>("/shop/v1/shops", key, { parcelId }),
     placeDisplay: (shopId: string, display: Pick<Display, "shelf" | "item" | "unitPrice" | "quantity">, key: string) =>

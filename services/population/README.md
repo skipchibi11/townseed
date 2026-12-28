@@ -2,9 +2,7 @@
 
 街の人口、満足度、需要を担当します（[ADR 0013](../../docs/adr/0013-population-and-town.md)）。住民ひとりひとりの記録は持ちません。
 
-1秒ごとに、ゲーム内の日付が変わったかを確かめ、日ごとの記録を1つずつ加えます。停止中に過ぎた日も、復旧後に1回ずつ処理します。新しい日が始まると、住民への通貨の発行をWalletに依頼します（[ADR 0015](../../docs/adr/0015-residents-account.md)）。30秒たっても結果が届かない依頼は、同じIDで再送します。
-
-人口の増減は、前の日の買い物の記録から決まります。買い物の依頼はShopの変更とあわせて加えるため、それまでは記録がなく、人口は変わりません。
+新しい日が始まると、住民への通貨の発行をWalletに依頼します（[ADR 0015](../../docs/adr/0015-residents-account.md)）。発行が終わると、過ぎた時間の分の買い物をまとめてShopに依頼します。1日分の結果がそろうと、買えた割合から次の日の人口を決めます。1秒ごとに進められるかを確かめ、停止中に過ぎた日も1日ずつ処理します（[ADR 0016](../../docs/adr/0016-residents-purchases.md)）。30秒たっても結果が届かない依頼は、同じIDで再送します。
 
 - API: [contracts/openapi/population.yaml](../../contracts/openapi/population.yaml)
 - イベント: [contracts/events](../../contracts/events/README.md)

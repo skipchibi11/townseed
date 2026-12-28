@@ -73,7 +73,7 @@ func checkFacilities() error {
 		"終わっていない製造": {
 			{"production", "SELECT count(*) FROM runs WHERE status NOT IN ('completed', 'rejected')"}, {"production", "SELECT 0"}},
 		"終わっていない販売": {
-			{"shop", "SELECT count(*) FROM sales WHERE status <> 'completed'"}, {"shop", "SELECT 0"}},
+			{"shop", "SELECT count(*) FROM sales WHERE status NOT IN ('completed', 'cancelled')"}, {"shop", "SELECT 0"}},
 		"在庫と入出庫の履歴が一致しない品目": {
 			{"inventory", `SELECT count(*) FROM stocks s WHERE on_hand <> (SELECT coalesce(sum(quantity), 0) FROM stock_movements m
 				WHERE m.player_id = s.player_id AND m.item_id = s.item_id)`}, {"inventory", "SELECT 0"}},
@@ -84,12 +84,16 @@ func checkFacilities() error {
 			{"production", "SELECT id, player_id FROM runs WHERE status = 'completed' ORDER BY id"},
 			{"inventory", "SELECT id, player_id FROM issues WHERE id = ANY('{" + runs + "}') AND reject_reason = '' ORDER BY id"}},
 		"販売と出庫": {
-			{"shop", "SELECT id, display_id, quantity FROM sales ORDER BY id"},
+			{"shop", "SELECT id, display_id, quantity FROM sales WHERE status = 'completed' ORDER BY id"},
 			{"inventory", "SELECT id, reservation_id, quantity FROM reserved_issues ORDER BY id"}},
 		"販売と台帳": {
-			{"shop", "SELECT id, player_id, total FROM sales ORDER BY id"},
-			{"wallet", `SELECT p.id, p.player_id, e.amount FROM payouts p JOIN ledger_entries e ON e.payout_id = p.id
-				WHERE p.purpose = 'shop_sale' ORDER BY p.id`}},
+			{"shop", "SELECT id, player_id, total FROM sales WHERE status = 'completed' ORDER BY id"},
+			{"wallet", `SELECT h.id, h.payee_player_id, e.amount FROM holds h JOIN ledger_entries e ON e.hold_id = h.id
+				WHERE h.payer_kind = 'residents' AND h.status = 'settled' ORDER BY h.id`}},
+		"買い物と販売": {
+			{"shop", "SELECT id, bought FROM purchases WHERE bought IS NOT NULL ORDER BY id"},
+			{"shop", `SELECT p.id, coalesce(sum(s.quantity) FILTER (WHERE s.status = 'completed'), 0) FROM purchases p
+				LEFT JOIN sales s ON s.purchase_id = p.id WHERE p.bought IS NOT NULL GROUP BY 1 ORDER BY 1`}},
 	} {
 		var got [2]string
 		for i, s := range pair {
@@ -112,7 +116,7 @@ func checkScenery() error {
 		"加工場": {"production", `SELECT parcel_id, EXISTS (SELECT 1 FROM runs WHERE workshop_id = w.id AND status IN ('in_progress', 'storing')), version
 			FROM workshops w WHERE status IN ('paying', 'ready') ORDER BY 1`},
 		"店舗": {"shop", `SELECT parcel_id, EXISTS (SELECT 1 FROM displays WHERE shop_id = s.id AND status IN ('open', 'withdrawing')),
-			(SELECT count(*) FROM sales JOIN displays d ON d.id = display_id WHERE d.shop_id = s.id), version
+			(SELECT count(*) FROM sales JOIN displays d ON d.id = display_id WHERE d.shop_id = s.id AND sales.status = 'completed'), version
 			FROM shops s WHERE status IN ('paying', 'ready') ORDER BY 1`},
 	} {
 		copied := map[string]string{
@@ -175,6 +179,25 @@ func checkPopulation() error {
 	}
 	if got != want {
 		return fmt.Errorf("発行:\n%s\n--- want ---\n%s", got, want)
+	}
+	// 買い物は、その日の需要と、Shopの答えに一致する
+	for what, query := range map[string]string{
+		"買い物の合計と一致しない日の数": `SELECT count(*) FROM days d WHERE (wanted, bought) <>
+			(SELECT coalesce(sum(wanted), 0), coalesce(sum(bought), 0) FROM purchases p WHERE p.date = d.date AND p.bought IS NOT NULL)`,
+		"需要と一致しないまま終わった日の数": "SELECT count(*) FROM days WHERE date < (SELECT max(date) FROM days) AND (hours <> 24 OR wanted <> population)",
+	} {
+		if got, err := psql("population", query); err != nil || got != "0" {
+			return fmt.Errorf("%s = %s, want 0: %w", what, got, err)
+		}
+	}
+	asked, err := psql("population", "SELECT id, bought FROM purchases WHERE bought IS NOT NULL ORDER BY id")
+	if err != nil {
+		return err
+	}
+	rows = strings.Split(asked, "\n")
+	id, _, _ = strings.Cut(rows[len(rows)-1], "|")
+	if got, err := psql("shop", "SELECT id, bought FROM purchases WHERE id <= '"+id+"' ORDER BY id"); err != nil || got != asked {
+		return fmt.Errorf("買い物:\n%s\n--- want ---\n%s\n%w", got, asked, err)
 	}
 	mismatched, err := psql("wallet", `SELECT count(*) FROM allowances a WHERE issued <>
 		(SELECT coalesce(sum(amount), 0) FROM ledger_entries WHERE allowance_id = a.id)`)

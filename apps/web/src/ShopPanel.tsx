@@ -1,13 +1,13 @@
 import { type FormEvent, useState } from "react";
 import type { Display, Parcel, Retail, Shop } from "./api";
-import { DAY, formatDuration, formatMoney, isDisplayActive, itemName, parseAmount } from "./game";
+import { formatMoney, isDisplayActive, itemName, parseAmount } from "./game";
 import type { Town, useTown } from "./useTown";
 
 type Actions = Pick<ReturnType<typeof useTown>, "busy" | "installShop" | "placeDisplay" | "withdrawDisplay">;
-type Props = { town: Town; now: number; parcel: Parcel; actions: Actions };
+type Props = { town: Town; parcel: Parcel; actions: Actions };
 
 /** 店舗。設置、棚への陳列、売れ行きを表示する。 */
-export function ShopPanel({ town, now, parcel, actions }: Props) {
+export function ShopPanel({ town, parcel, actions }: Props) {
   const [editing, setEditing] = useState<number | null>(null);
   const { retail } = town;
   if (!retail) return <p>店舗の情報を取得できません</p>;
@@ -18,7 +18,7 @@ export function ShopPanel({ town, now, parcel, actions }: Props) {
     return (
       <>
         {shop && <p>代金を確保できず、店舗を設置できませんでした</p>}
-        <p>店舗を置くと、街の客に加工品を自動で売れます</p>
+        <p>店舗を置くと、住民に加工品を自動で売れます</p>
         <button type="button" disabled={actions.busy || short} onClick={() => actions.installShop(parcel.id)}>
           {formatMoney(retail.price)}で店舗を設置する
         </button>
@@ -29,11 +29,7 @@ export function ShopPanel({ town, now, parcel, actions }: Props) {
   if (shop.status === "pending") return <p>店舗の設置の手続き中です</p>;
   return (
     <>
-      <p>
-        <small>
-          街の客は、ゲーム内で日付が変わると、棚ごとに{retail.dailyDemand}個まで買います。次は{formatDuration(DAY - (now % DAY), town.gameTime.rate)}後です
-        </small>
-      </p>
+      <p><small>住民は、街全体で安い棚から順に買います。欲しい物は「街」で確かめられます</small></p>
       <ul className="rows shelves">
         {Array.from({ length: retail.shelves }, (_, i) => i + 1).map((shelf) => {
           const display = shop.displays.find((d) => d.shelf === shelf);

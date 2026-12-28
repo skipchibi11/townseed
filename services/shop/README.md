@@ -1,8 +1,8 @@
 # Shopサービス
 
-店舗の設置、棚への陳列、街の客への販売を担当します。設置の代金と売り上げはWallet、商品の引当と出庫はInventoryに依頼します（[ADR 0009](../../docs/adr/0009-production-and-shop.md)、[ADR 0012](../../docs/adr/0012-shop-sales.md)）。
+店舗の設置、棚への陳列、住民への販売を担当します。設置の代金と売り上げはWallet、商品の引当と出庫はInventoryに依頼します（[ADR 0009](../../docs/adr/0009-production-and-shop.md)、[ADR 0012](../../docs/adr/0012-shop-sales.md)、[ADR 0016](../../docs/adr/0016-residents-purchases.md)）。
 
-店舗のIDを代金の確保のIDに、陳列のIDを引当のIDに、販売のIDを出庫と支払いのIDに使います。ゲーム内の日付が変わった棚を1秒ごとにDBから探して売るため、停止中に過ぎた日の分も復旧後に処理されます。30秒たっても結果が届かない依頼は、同じIDで再送します。
+店舗のIDを代金の確保のIDに、陳列のIDを引当のIDに、販売のIDを住民の代金の確保と出庫のIDに使います。Populationから買い物の依頼が届くと、街全体で安い棚から順に売り、代金を確保できた数を答えます。30秒たっても結果が届かない依頼は、同じIDで再送します。
 
 - API: [contracts/openapi/shop.yaml](../../contracts/openapi/shop.yaml)
 - イベント: [contracts/events](../../contracts/events/README.md)

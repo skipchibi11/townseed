@@ -1,4 +1,4 @@
-// Package domain は店舗、棚への陳列、街の客への販売の規則を表す。
+// Package domain は店舗、棚への陳列、住民への販売の規則を表す。
 package domain
 
 import (

@@ -98,4 +98,4 @@ components:
       properties:
         parcelId: { type: string, format: uuid }
         stocked: { type: boolean, description: 棚に商品があるか }
-        visits: { type: integer, format: int64, description: 街の客が買い物に来た回数の合計。売れた数ではない }
+        visits: { type: integer, format: int64, description: 住民が買い物に来た回数の合計。売れた数ではない }

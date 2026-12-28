@@ -13,10 +13,10 @@ import (
 
 const (
 	shopColumns    = "id::text, parcel_id::text, player_id, price, status, cancel_reason"
-	displayColumns = "id::text, shop_id::text, player_id, shelf, item_id, unit_price, quantity, remaining, status, reject_reason, visited_date"
+	displayColumns = "id::text, shop_id::text, player_id, shelf, item_id, unit_price, quantity, remaining, status, reject_reason"
 	selectShop     = "SELECT " + shopColumns + " FROM shops "
 	selectDisplay  = "SELECT " + displayColumns + " FROM displays "
-	selectSale     = "SELECT id::text, display_id::text, player_id, quantity, total, date, status FROM sales "
+	selectSale     = "SELECT id::text, purchase_id::text, display_id::text, player_id, quantity, total, date, status FROM sales "
 )
 
 func many[T any](rows pgx.Rows, err error) ([]T, error) {
@@ -132,32 +132,54 @@ func (t transaction) LockDisplay(ctx context.Context, id domain.DisplayID) (doma
 	return oneDisplay(t.tx.Query(ctx, selectDisplay+"WHERE id = $1 FOR UPDATE", id))
 }
 
-func (t transaction) LockVisitableDisplays(ctx context.Context, today int64, limit int) ([]domain.Display, error) {
-	return many[domain.Display](t.tx.Query(ctx, selectDisplay+`WHERE status = 'open' AND remaining > 0 AND visited_date < $1
-		ORDER BY visited_date LIMIT $2 FOR UPDATE SKIP LOCKED`, today, limit))
+func (t transaction) LockDisplayOfSale(ctx context.Context, id domain.SaleID) (domain.Display, error) {
+	return oneDisplay(t.tx.Query(ctx, selectDisplay+"WHERE id = (SELECT display_id FROM sales WHERE id = $1) FOR UPDATE", id))
+}
+
+func (t transaction) LockCheapestDisplays(ctx context.Context, item domain.ItemID, limit int64) ([]domain.Display, error) {
+	return many[domain.Display](t.tx.Query(ctx, selectDisplay+`WHERE item_id = $1 AND status = 'open' AND remaining > 0
+		ORDER BY unit_price, id LIMIT $2 FOR UPDATE`, item, limit))
 }
 
 func (t transaction) LockStalledDisplays(ctx context.Context, before time.Time, limit int) ([]domain.Display, error) {
 	return many[domain.Display](t.tx.Query(ctx, selectDisplay+`WHERE requested_at <= $1 AND (status = 'reserving' OR (status = 'withdrawing'
-			AND NOT EXISTS (SELECT 1 FROM sales WHERE display_id = displays.id AND sales.status = 'issuing')))
+			AND NOT EXISTS (SELECT 1 FROM sales WHERE display_id = displays.id AND sales.status IN ('holding', 'issuing'))))
 		ORDER BY requested_at LIMIT $2 FOR UPDATE SKIP LOCKED`, before, limit))
 }
 
 func (t transaction) AddDisplay(ctx context.Context, d domain.Display, key string, requestedAt time.Time) error {
-	_, err := t.tx.Exec(ctx, `INSERT INTO displays (id, shop_id, player_id, idempotency_key, shelf, item_id, unit_price, quantity, remaining, status, reject_reason, visited_date, requested_at)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)`,
-		d.ID, d.Shop, d.Player, key, d.Shelf, d.Item, d.UnitPrice, d.Quantity, d.Remaining, d.Status, d.RejectReason, d.VisitedDate, requestedAt)
+	_, err := t.tx.Exec(ctx, `INSERT INTO displays (id, shop_id, player_id, idempotency_key, shelf, item_id, unit_price, quantity, remaining, status, reject_reason, requested_at)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)`,
+		d.ID, d.Shop, d.Player, key, d.Shelf, d.Item, d.UnitPrice, d.Quantity, d.Remaining, d.Status, d.RejectReason, requestedAt)
 	return err
 }
 
 func (t transaction) SaveDisplay(ctx context.Context, d domain.Display, requestedAt time.Time) error {
-	_, err := t.tx.Exec(ctx, "UPDATE displays SET remaining = $2, status = $3, reject_reason = $4, visited_date = $5, requested_at = $6 WHERE id = $1",
-		d.ID, d.Remaining, d.Status, d.RejectReason, d.VisitedDate, requestedAt)
+	_, err := t.tx.Exec(ctx, "UPDATE displays SET remaining = $2, status = $3, reject_reason = $4, requested_at = $5 WHERE id = $1",
+		d.ID, d.Remaining, d.Status, d.RejectReason, requestedAt)
 	return err
 }
 
-func (t transaction) HasIssuingSale(ctx context.Context, display domain.DisplayID) (bool, error) {
-	return t.exists(ctx, "SELECT 1 FROM sales WHERE display_id = $1 AND status = 'issuing'", display)
+func (t transaction) AddPurchase(ctx context.Context, id domain.PurchaseID) (bool, error) {
+	tag, err := t.tx.Exec(ctx, "INSERT INTO purchases (id) VALUES ($1) ON CONFLICT DO NOTHING", id)
+	return tag.RowsAffected() == 1, err
+}
+
+func (t transaction) DecidePurchase(ctx context.Context, id domain.PurchaseID) (bought int64, decided bool, err error) {
+	// ほかの販売の結果を同時に処理していても見落とさないよう、ロックした後に数える
+	if _, err := t.tx.Exec(ctx, "SELECT 1 FROM purchases WHERE id = $1 FOR UPDATE", id); err != nil {
+		return 0, false, err
+	}
+	err = t.tx.QueryRow(ctx, `UPDATE purchases SET bought = (SELECT coalesce(sum(quantity), 0) FROM sales WHERE purchase_id = $1 AND status <> 'cancelled')
+		WHERE id = $1 AND NOT EXISTS (SELECT 1 FROM sales WHERE purchase_id = $1 AND status = 'holding') RETURNING bought`, id).Scan(&bought)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return 0, false, nil
+	}
+	return bought, err == nil, err
+}
+
+func (t transaction) HasPendingSale(ctx context.Context, display domain.DisplayID) (bool, error) {
+	return t.exists(ctx, "SELECT 1 FROM sales WHERE display_id = $1 AND status IN ('holding', 'issuing')", display)
 }
 
 func (t transaction) LockSale(ctx context.Context, id domain.SaleID) (domain.Sale, error) {
@@ -165,13 +187,13 @@ func (t transaction) LockSale(ctx context.Context, id domain.SaleID) (domain.Sal
 }
 
 func (t transaction) LockStalledSales(ctx context.Context, before time.Time, limit int) ([]domain.Sale, error) {
-	return many[domain.Sale](t.tx.Query(ctx, selectSale+`WHERE status IN ('issuing', 'paying') AND requested_at <= $1
+	return many[domain.Sale](t.tx.Query(ctx, selectSale+`WHERE status IN ('holding', 'issuing', 'paying') AND requested_at <= $1
 		ORDER BY requested_at LIMIT $2 FOR UPDATE SKIP LOCKED`, before, limit))
 }
 
 func (t transaction) AddSale(ctx context.Context, s domain.Sale, requestedAt time.Time) error {
-	_, err := t.tx.Exec(ctx, `INSERT INTO sales (id, display_id, player_id, quantity, total, date, status, requested_at)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`, s.ID, s.Display, s.Player, s.Quantity, s.Total, s.Date, s.Status, requestedAt)
+	_, err := t.tx.Exec(ctx, `INSERT INTO sales (id, purchase_id, display_id, player_id, quantity, total, date, status, requested_at)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`, s.ID, s.Purchase, s.Display, s.Player, s.Quantity, s.Total, s.Date, s.Status, requestedAt)
 	return err
 }
 

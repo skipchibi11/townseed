@@ -52,29 +52,52 @@ func TestPlace(t *testing.T) {
 	}
 }
 
-func TestVisit(t *testing.T) {
+func TestSell(t *testing.T) {
 	for _, tt := range []struct {
-		name                   string
-		remaining, today, sold int64
+		name                    string
+		remaining, wanted, sold int64
 	}{
-		{"1日分", 12, 11, 5},
-		{"2日分をまとめて", 12, 12, 10},
-		{"残りまで", 12, 13, 12},
-		{"1日分に足りない残り", 4, 11, 4},
-		{"長い停止", 12, math.MaxInt64, 12},
-		{"多くの在庫と長い停止", math.MaxInt64 / 40, 1010, 5000},
+		{"欲しい数だけ", 12, 5, 5},
+		{"残りまで", 4, 5, 4},
+		{"多くの在庫と需要", math.MaxInt64 / 40, math.MaxInt64, math.MaxInt64 / 40},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
-			d := Display{ID: "d", Player: "alice", UnitPrice: 40, Quantity: tt.remaining, Remaining: tt.remaining, Status: DisplayOpen, VisitedDate: 10}
-			sale, err := d.Visit("s", tt.today)
-			want := Sale{ID: "s", Display: "d", Player: "alice", Quantity: tt.sold, Total: Money(40 * tt.sold), Date: tt.today, Status: SaleIssuing}
-			if err != nil || sale != want || d.Remaining != tt.remaining-tt.sold || d.VisitedDate != tt.today {
+			d := Display{ID: "d", Player: "alice", UnitPrice: 40, Quantity: tt.remaining, Remaining: tt.remaining, Status: DisplayOpen}
+			sale, err := d.Sell("s", "p", tt.wanted, 10)
+			want := Sale{ID: "s", Purchase: "p", Display: "d", Player: "alice", Quantity: tt.sold, Total: Money(40 * tt.sold), Date: 10, Status: SaleHolding}
+			if err != nil || sale != want || d.Remaining != tt.remaining-tt.sold {
 				t.Fatalf("got %+v, %+v, %v", sale, d, err)
 			}
-			if _, err := d.Visit("s2", tt.today); !errors.Is(err, ErrDisplayNotOpen) {
-				t.Fatalf("second visit on the same date: %v", err)
+			if err := d.Restock(sale.Quantity + 1); !errors.Is(err, ErrInvalidTransition) {
+				t.Fatalf("restock more than sold: %v", err)
+			}
+			if err := d.Restock(sale.Quantity); err != nil || d.Remaining != d.Quantity {
+				t.Fatalf("restock: %+v, %v", d, err)
 			}
 		})
+	}
+	for name, d := range map[string]Display{"売り切れ": {Quantity: 5, Status: DisplayOpen}, "取り下げ中": {Quantity: 5, Remaining: 5, Status: DisplayWithdrawing}} {
+		if _, err := d.Sell("s", "p", 1, 10); !errors.Is(err, ErrDisplayNotOpen) {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+}
+
+func TestSaleStatus(t *testing.T) {
+	sale := Sale{Status: SaleHolding}
+	if _, err := sale.Issued(); !errors.Is(err, ErrInvalidTransition) {
+		t.Fatalf("issued before the funds are held: %v", err)
+	}
+	for _, step := range []func() (bool, error){sale.FundsHeld, sale.Issued, sale.Paid} {
+		if changed, err := step(); !changed || err != nil {
+			t.Fatalf("got %+v, %v, %v", sale, changed, err)
+		}
+	}
+	if changed, err := sale.FundsHeld(); changed || err != nil || sale.Status != SaleCompleted {
+		t.Fatalf("held again: %+v, %v, %v", sale, changed, err)
+	}
+	if _, err := sale.Cancel(); !errors.Is(err, ErrInvalidTransition) {
+		t.Fatalf("cancelled after the payment: %v", err)
 	}
 }
 
@@ -83,10 +106,10 @@ func TestDisplayStatus(t *testing.T) {
 	if _, err := d.Withdraw("alice"); !errors.Is(err, ErrDisplayNotOpen) {
 		t.Fatalf("withdraw before opening: %v", err)
 	}
-	if changed, err := d.Open(7); !changed || err != nil || d.VisitedDate != 7 {
+	if changed, err := d.Open(); !changed || err != nil {
 		t.Fatalf("got %+v, %v, %v", d, changed, err)
 	}
-	if changed, err := d.Open(8); changed || err != nil || d.VisitedDate != 7 {
+	if changed, err := d.Open(); changed || err != nil {
 		t.Fatalf("reopened: %+v, %v, %v", d, changed, err)
 	}
 	if _, err := d.Reject("insufficient_stock"); !errors.Is(err, ErrInvalidTransition) {

@@ -13,6 +13,7 @@ import (
 	"time"
 	"uuid"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/townseed/townseed/services/shop/internal/application"
@@ -32,7 +33,7 @@ type shops struct {
 // newShops の時計では、現実の1時間がゲーム内の1日になる。
 func newShops(t *testing.T) *shops {
 	epoch := time.Date(2026, 12, 27, 0, 0, 0, 0, time.UTC)
-	s := &shops{T: t, pool: openDatabase(t, "sales, displays, shops, parcels, outbox, processed_events"), now: epoch}
+	s := &shops{T: t, pool: openDatabase(t, "sales, purchases, displays, shops, parcels, outbox, processed_events"), now: epoch}
 	s.service = application.NewService(persistence.NewStore(s.pool), func() time.Time { return s.now }, domain.Calendar{Epoch: epoch, Rate: 24})
 	s.handler = httpapi.NewHandler(s.service, s.pool, authenticate, slog.New(slog.DiscardHandler))
 	t.Cleanup(s.checkSales)
@@ -44,7 +45,7 @@ func (s *shops) checkSales() {
 	var n int
 	// 後始末の時点ではテストのcontextが終わっているため、別のcontextを使う
 	err := s.pool.QueryRow(context.Background(), `SELECT count(*) FROM displays d WHERE quantity - remaining <>
-		(SELECT coalesce(sum(quantity), 0) FROM sales WHERE display_id = d.id AND total = quantity * d.unit_price)`).Scan(&n)
+		(SELECT coalesce(sum(quantity), 0) FROM sales WHERE display_id = d.id AND status <> 'cancelled' AND total = quantity * d.unit_price)`).Scan(&n)
 	if err != nil || n != 0 {
 		s.Errorf("販売と一致しない陳列: %d, %v", n, err)
 	}
@@ -56,13 +57,13 @@ func newEvent(eventType, format string, args ...any) application.InboundEvent {
 	return application.InboundEvent{ID: newID(), Type: eventType + ".v1", Data: fmt.Appendf(nil, format, args...)}
 }
 
-// result は、店舗か陳列か支払いのIDから、WalletかInventoryの結果を作る。
+// result は、店舗か陳列か販売のIDから、WalletかInventoryの結果を作る。
 func result(name, id string) application.InboundEvent {
 	reason := "insufficient_stock"
 	if name == "wallet.hold_rejected" {
 		reason = "insufficient_funds"
 	}
-	return newEvent(name, `{"holdId":%q,"reservationId":%q,"payoutId":%q,"reason":%q}`, id, id, id, reason)
+	return newEvent(name, `{"holdId":%q,"reservationId":%q,"reason":%q}`, id, id, reason)
 }
 
 func issued(sale, display string) application.InboundEvent {
@@ -153,10 +154,26 @@ func (s *shops) openDisplay(player, shop string, shelf int, item string, price, 
 	return id
 }
 
-func (s *shops) visit(want int) {
+// buy は、住民が1つの品目を欲しがる買い物を1回届け、そのIDを返す。
+func (s *shops) buy(item string, quantity int) string {
 	s.Helper()
-	if n, err := s.service.ReceiveVisitors(s.Context()); err != nil || n != want {
-		s.Fatalf("visitors bought from %d displays, %v; want %d", n, err, want)
+	id := newID()
+	if err := s.handle(purchase(id, item, quantity)); err != nil {
+		s.Fatal(err)
+	}
+	return id
+}
+
+func purchase(id, item string, quantity int) application.InboundEvent {
+	return newEvent("shop.purchase_requested", `{"purchaseId":%q,"items":[{"item":%q,"quantity":%d}]}`, id, item, quantity)
+}
+
+// expectAnswer は、買い物への最後の答えを確かめる。まだ答えていなければ、boughtを-1とする。
+func (s *shops) expectAnswer(purchase string, bought int) {
+	s.Helper()
+	if got := count(s.T, s.pool, `SELECT coalesce((SELECT (envelope->'data'->>'bought')::int FROM outbox
+		WHERE envelope->>'eventType' = 'shop.purchase_completed.v1' AND aggregate_id = $1 ORDER BY id DESC LIMIT 1), -1)`, purchase); got != bought {
+		s.Fatalf("answered %d, want %d", got, bought)
 	}
 }
 
@@ -171,7 +188,7 @@ func (s *shops) list(player string) []any {
 	s.Helper()
 	code, body := call(s.T, s.handler, player, "GET", "/v1/shops", "")
 	list, ok := body["shops"].([]any)
-	if code != 200 || !ok || body["price"] != 200.0 || body["shelves"] != 3.0 || body["dailyDemand"] != 5.0 {
+	if code != 200 || !ok || body["price"] != 200.0 || body["shelves"] != 3.0 {
 		s.Fatalf("shops = %d %v", code, body)
 	}
 	return list
@@ -236,35 +253,38 @@ func TestShop(t *testing.T) {
 		t.Fatalf("shop = %v", shop)
 	}
 
-	// 並べた日には売れず、日付が変わると5個まで売れる
-	s.now = s.now.Add(30*time.Minute - time.Second)
-	s.visit(0)
-	s.now = s.now.Add(time.Second)
-	s.visit(1)
-	s.visit(0)
+	// 代金を確保してから出庫し、出庫してから支払う
+	first := s.buy("bread", 5)
 	s.expectShelf("alice", 0, display, "open", 2)
-	first := s.lastSale(display)
-	s.expectRequests("wallet.payout_requested", first, 0) // 出庫するまで代金を受け取らない
-	s.deliver(issued(first, display))
-	s.deliver(result("wallet.payout_completed", first))
+	sale := s.lastSale(display)
+	s.expectAnswer(first, -1)
+	s.expectRequests("inventory.reserved_issue_requested", display, 0)
+	s.deliver(result("wallet.hold_placed", sale))
+	s.expectAnswer(first, 5)
+	s.expectRequests("wallet.settlement_requested", sale, 0)
+	s.deliver(issued(sale, display))
+	s.deliver(result("wallet.hold_settled", sale))
 
-	s.now = s.now.Add(time.Hour)
-	s.visit(1)
-	s.expectShelf("alice", 0, display, "open", 0) // 出庫を待つ間は棚を空けない
+	// 欲しい数より残りが少なければ、残りだけが売れる
+	second := s.buy("bread", 5)
 	last := s.lastSale(display)
+	s.deliver(result("wallet.hold_placed", last))
+	s.expectAnswer(second, 2)
+	s.expectShelf("alice", 0, display, "open", 0) // 出庫を待つ間は棚を空けない
 	s.deliver(issued(last, display))
 	s.expectShelf("alice", 0, display, "sold_out", 0)
-	s.deliver(result("wallet.payout_completed", last))
+	s.deliver(result("wallet.hold_settled", last))
+	s.expectAnswer(s.buy("bread", 5), 0) // 品切れ
 	s.now = s.now.Add(time.Hour)
-	s.visit(0)
 	s.resend(0)
 
 	s.expectData("wallet.hold_requested", `{"holdId": "`+shop+`", "payerId": "alice", "payee": {"kind": "operator"}, "amount": 200, "purpose": "shop_installation"}`)
 	s.expectData("inventory.reservation_requested", `{"reservationId": "`+display+`", "ownerId": "alice", "item": "bread", "quantity": 7}`)
-	s.expectData("inventory.reserved_issue_requested", `{"issueId": "`+first+`", "reservationId": "`+display+`", "quantity": 5}`)
-	s.expectData("inventory.reserved_issue_requested", `{"issueId": "`+last+`", "reservationId": "`+display+`", "quantity": 2}`)
-	s.expectData("wallet.payout_requested", `{"payoutId": "`+first+`", "payeeId": "alice", "amount": 190, "purpose": "shop_sale"}`)
-	s.expectData("wallet.payout_requested", `{"payoutId": "`+last+`", "payeeId": "alice", "amount": 76, "purpose": "shop_sale"}`)
+	for id, want := range map[string][2]int{sale: {5, 190}, last: {2, 76}} {
+		s.expectData("wallet.hold_requested", fmt.Sprintf(`{"holdId": %q, "payer": {"kind": "residents"}, "payee": {"kind": "player", "playerId": "alice"}, "amount": %d, "purpose": "shop_sale"}`, id, want[1]))
+		s.expectData("inventory.reserved_issue_requested", fmt.Sprintf(`{"issueId": %q, "reservationId": %q, "quantity": %d}`, id, display, want[0]))
+		s.expectData("wallet.settlement_requested", fmt.Sprintf(`{"holdId": %q}`, id))
+	}
 	if n := count(t, s.pool, "SELECT count(*) FROM sales WHERE status = 'completed'"); n != 2 {
 		t.Fatalf("completed sales = %d, want 2", n)
 	}
@@ -295,12 +315,84 @@ func TestRejections(t *testing.T) {
 	display := s.mustPlace("alice", shop, 1, "bread", 40, 5)
 	s.deliver(result("inventory.reservation_rejected", display))
 	s.expectShelf("alice", 0, display, "rejected", 5)
-	s.now = s.now.Add(100 * time.Hour)
-	s.visit(0)
+	s.expectAnswer(s.buy("bread", 1), 0)
 	s.mustPlace("alice", shop, 1, "bread", 40, 1)
 }
 
-// 取り下げは、出庫待ちの販売が終わってから引当を解除する。
+// 街全体で安い棚から順に、同じ価格なら先に並べた棚から売れる。
+// 住民の残高が足りなかった分は棚に戻り、買えた数には含めない。
+func TestPurchase(t *testing.T) {
+	s := newShops(t)
+	alice, bob := s.readyShop("alice"), s.readyShop("bob")
+	expensive := s.openDisplay("alice", alice, 1, "bread", 40, 10)
+	tied := s.openDisplay("bob", bob, 1, "bread", 30, 4)
+	later := s.openDisplay("alice", alice, 2, "bread", 30, 4)
+	cheap := s.openDisplay("bob", bob, 2, "bread", 20, 3)
+	flour := s.openDisplay("bob", bob, 3, "flour", 1, 9)
+
+	id := newID()
+	event := newEvent("shop.purchase_requested", `{"purchaseId":%q,"items":[{"item":"bread","quantity":9},{"item":"flour","quantity":2},{"item":"strawberry_jam","quantity":3}]}`, id)
+	s.deliver(event) // 同じ買い物が重なっても、1回分だけ売れる
+	sold := func() (got string) {
+		t.Helper()
+		if err := s.pool.QueryRow(t.Context(), `SELECT string_agg(quantity || ':' || status, ' ' ORDER BY array_position($1::uuid[], display_id)) FROM sales`,
+			[]string{cheap, tied, later, expensive, flour}).Scan(&got); err != nil {
+			t.Fatal(err)
+		}
+		return got
+	}
+	if got, want := sold(), "3:holding 4:holding 2:holding 2:holding"; got != want {
+		t.Fatalf("sales = %s, want %s", got, want)
+	}
+	// 代金の結果が同時に届いても、すべてそろってから1回だけ答える
+	var wg sync.WaitGroup
+	for display, name := range map[string]string{cheap: "wallet.hold_placed", tied: "wallet.hold_rejected", later: "wallet.hold_placed", flour: "wallet.hold_placed"} {
+		sale := s.lastSale(display)
+		wg.Go(func() {
+			if err := s.handle(result(name, sale)); err != nil {
+				t.Error(err)
+			}
+		})
+	}
+	wg.Wait()
+	if got, want := sold(), "3:issuing 4:cancelled 2:issuing 2:issuing"; got != want {
+		t.Fatalf("sales = %s, want %s", got, want)
+	}
+	s.expectRequests("shop.purchase_completed", id, 1)
+	s.expectAnswer(id, 7)
+	s.expectShelf("bob", 0, tied, "open", 4)
+	// 答えが失われたときのため、同じ買い物には同じ答えを返す
+	event.ID = newID()
+	if err := s.handle(event); err != nil {
+		t.Fatal(err)
+	}
+	s.expectRequests("shop.purchase_completed", id, 2)
+	s.expectAnswer(id, 7)
+
+	for name, items := range map[string]string{"品目がない": `[]`, "0個": `[{"item":"bread","quantity":0}]`} {
+		if err := s.handle(newEvent("shop.purchase_requested", `{"purchaseId":%q,"items":`+items+`}`, newID())); err == nil {
+			t.Errorf("%s: accepted", name)
+		}
+	}
+}
+
+// 代金の確保を待つ間に取り下げても、確保できなかった分まで在庫に戻る。
+func TestWithdrawalBeforeRejection(t *testing.T) {
+	s := newShops(t)
+	display := s.openDisplay("alice", s.readyShop("alice"), 1, "bread", 40, 5)
+	id := s.buy("bread", 5)
+	if code, body := s.withdraw("alice", display); code != 202 || body["remaining"] != 0.0 {
+		t.Fatalf("withdraw = %d %v", code, body)
+	}
+	s.expectRequests("inventory.release_requested", display, 0)
+	s.deliver(result("wallet.hold_rejected", s.lastSale(display)))
+	s.expectAnswer(id, 0)
+	s.expectRequests("inventory.release_requested", display, 1)
+	s.deliver(result("inventory.reservation_released", display))
+	s.expectShelf("alice", 0, display, "withdrawn", 5)
+}
+
+// 取り下げは、途中の販売が終わってから引当を解除する。
 func TestWithdrawal(t *testing.T) {
 	s := newShops(t)
 	shop := s.readyShop("alice")
@@ -311,8 +403,7 @@ func TestWithdrawal(t *testing.T) {
 	code, body = s.withdraw("bob", display)
 	s.expectError("ほかのプレイヤーの棚", 403, "not_owner", code, body)
 
-	s.now = s.now.Add(time.Hour)
-	s.visit(1)
+	s.buy("bread", 5)
 	for range 2 {
 		if code, body := s.withdraw("alice", display); code != 202 || body["status"] != "withdrawing" || body["remaining"] != 7.0 {
 			t.Fatalf("withdraw = %d %v", code, body)
@@ -322,17 +413,16 @@ func TestWithdrawal(t *testing.T) {
 	code, body = s.place("alice", shop, 1, "bread", 40, 1, newID())
 	s.expectError("取り下げ中の棚", 409, "shelf_occupied", code, body)
 
-	// 日が過ぎても、もう売れない
-	s.now = s.now.Add(time.Hour)
-	s.visit(0)
-	s.deliver(issued(s.lastSale(display), display))
+	s.expectAnswer(s.buy("bread", 5), 0) // もう売れない
+	sale := s.lastSale(display)
+	s.deliver(result("wallet.hold_placed", sale))
+	s.expectRequests("inventory.release_requested", display, 0)
+	s.deliver(issued(sale, display))
 	s.expectRequests("inventory.release_requested", display, 1)
 	s.deliver(result("inventory.reservation_released", display))
 	s.expectShelf("alice", 0, display, "withdrawn", 7)
 
-	// 同じ日に並べ直しても、その日のうちには売れない
 	again := s.openDisplay("alice", shop, 1, "bread", 40, 7)
-	s.visit(0)
 	if code, body := s.withdraw("alice", again); code != 202 {
 		t.Fatalf("withdraw = %d %v", code, body)
 	}
@@ -436,45 +526,7 @@ func TestConcurrentRequests(t *testing.T) {
 	}
 }
 
-// 停止している間に過ぎた日の分は、復旧後に1回だけ売れる。複数の処理が同時に探しても重ならない。
-func TestVisitorsAfterDowntime(t *testing.T) {
-	s := newShops(t)
-	const displays = 120 // 1回にまとめて処理する件数を超える
-	for i := range displays / 3 {
-		player := fmt.Sprintf("p%d", i)
-		shop := s.readyShop(player)
-		for shelf := range 3 {
-			s.openDisplay(player, shop, shelf+1, "bread", 40, 12)
-		}
-	}
-	visitAll := func() {
-		t.Helper()
-		var wg sync.WaitGroup
-		for range 4 {
-			wg.Go(func() {
-				if _, err := s.service.ReceiveVisitors(t.Context()); err != nil {
-					t.Error(err)
-				}
-			})
-		}
-		wg.Wait()
-	}
-	s.now = s.now.Add(2 * time.Hour)
-	visitAll()
-	if n := count(t, s.pool, "SELECT count(*) FROM sales WHERE quantity = 10 AND total = 400"); n != displays {
-		t.Fatalf("sales = %d, want %d", n, displays)
-	}
-	s.now = s.now.Add(100 * time.Hour)
-	visitAll()
-	if n := count(t, s.pool, "SELECT count(*) FROM sales WHERE quantity = 2"); n != displays {
-		t.Fatalf("last sales = %d, want %d", n, displays)
-	}
-	if n := count(t, s.pool, "SELECT count(*) FROM outbox WHERE envelope->>'eventType' = 'inventory.reserved_issue_requested.v1'"); n != 2*displays {
-		t.Fatalf("requests = %d, want %d", n, 2*displays)
-	}
-}
-
-// 販売、出庫の結果、取り下げが重なっても、待ち合わずに終わり、引当を1回だけ解除する。
+// 買い物、代金と出庫の結果、取り下げが重なっても、待ち合わずに終わり、引当を1回だけ解除する。
 func TestConcurrentSalesAndWithdrawal(t *testing.T) {
 	s := newShops(t)
 	var ids []string
@@ -482,37 +534,60 @@ func TestConcurrentSalesAndWithdrawal(t *testing.T) {
 		player := fmt.Sprintf("p%d", i)
 		ids = append(ids, s.openDisplay(player, s.readyShop(player), 1, "bread", 40, 100))
 	}
-	s.now = s.now.Add(time.Hour)
-	s.visit(len(ids))
 	sales := map[string]string{}
-	for _, id := range ids {
+	first := s.buy("bread", 1000)
+	for i, id := range ids {
 		sales[id] = s.lastSale(id)
+		if i%2 == 0 { // 半分は棚に戻り、次の買い物で売れる
+			if err := s.handle(result("wallet.hold_rejected", sales[id])); err != nil {
+				t.Fatal(err)
+			}
+		} else if err := s.handle(result("wallet.hold_placed", sales[id])); err != nil {
+			t.Fatal(err)
+		}
 	}
-	s.now = s.now.Add(time.Hour)
+	s.expectAnswer(first, 500)
 	var wg sync.WaitGroup
 	for i, id := range ids {
+		if i%2 == 1 {
+			wg.Go(func() {
+				if err := s.handle(issued(sales[id], id)); err != nil {
+					t.Error(err)
+				}
+			})
+		}
 		wg.Go(func() {
-			if err := s.handle(issued(sales[id], id)); err != nil {
-				t.Error(err)
-			}
-		})
-		wg.Go(func() {
-			if code, body := s.withdraw(fmt.Sprintf("p%d", i), id); code != 202 {
+			// 出庫が先に終われば完売し、取り下げられない
+			if code, body := s.withdraw(fmt.Sprintf("p%d", i), id); code != 202 && (i%2 == 0 || code != 409) {
 				t.Errorf("withdraw = %d %v", code, body)
 			}
 		})
 		wg.Go(func() {
-			if _, err := s.service.ReceiveVisitors(t.Context()); err != nil {
+			if err := s.handle(purchase(newID(), "bread", 30)); err != nil {
 				t.Error(err)
 			}
 		})
 	}
 	wg.Wait()
-	for _, id := range ids {
-		if err := s.handle(issued(s.lastSale(id), id)); err != nil { // 取り下げの前に売れた分
-			t.Fatal(err)
+	rows, err := s.pool.Query(t.Context(), "SELECT id::text, display_id::text FROM sales WHERE status = 'holding'")
+	if err != nil {
+		t.Fatal(err)
+	}
+	held, err := pgx.CollectRows(rows, pgx.RowToStructByPos[struct{ Sale, Display string }])
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, h := range held {
+		s.deliver(result("wallet.hold_placed", h.Sale))
+		s.deliver(issued(h.Sale, h.Display))
+	}
+	for i, id := range ids {
+		if i%2 == 0 {
+			s.expectRequests("inventory.release_requested", id, 1)
 		}
-		s.expectRequests("inventory.release_requested", id, 1)
+	}
+	if n := count(t, s.pool, "SELECT count(*) FROM purchases WHERE bought IS NULL"); n != 0 {
+		t.Fatalf("%d purchases are not answered", n)
 	}
 }
 
@@ -539,8 +614,11 @@ func TestResendStalled(t *testing.T) {
 	s.deliver(result("inventory.reservation_placed", display))
 	s.now = s.now.Add(time.Hour)
 	s.resend(0) // 販売中は何も依頼しない
-	s.visit(1)
+	s.buy("bread", 5)
 	sale := s.lastSale(display)
+	wait()
+	s.expectRequests("wallet.hold_requested", sale, 2)
+	s.deliver(result("wallet.hold_placed", sale))
 	s.withdraw("alice", display)
 	wait() // 出庫だけを再送し、解除はまだ依頼しない
 	s.expectRequests("inventory.reserved_issue_requested", display, 2)
@@ -548,9 +626,9 @@ func TestResendStalled(t *testing.T) {
 	s.deliver(issued(sale, display))
 	s.now = s.now.Add(application.StalledAfter)
 	s.resend(2)
-	s.expectRequests("wallet.payout_requested", sale, 2)
+	s.expectRequests("wallet.settlement_requested", sale, 2)
 	s.expectRequests("inventory.release_requested", display, 2)
-	s.deliver(result("wallet.payout_completed", sale))
+	s.deliver(result("wallet.hold_settled", sale))
 	s.deliver(result("inventory.reservation_released", display))
 	s.now = s.now.Add(time.Hour)
 	s.resend(0)
@@ -558,7 +636,7 @@ func TestResendStalled(t *testing.T) {
 
 func TestEventsFromOthers(t *testing.T) {
 	s := newShops(t)
-	for _, name := range []string{"wallet.hold_placed", "wallet.hold_rejected", "wallet.hold_settled", "wallet.payout_completed",
+	for _, name := range []string{"wallet.hold_placed", "wallet.hold_rejected", "wallet.hold_settled",
 		"inventory.reservation_placed", "inventory.reservation_rejected", "inventory.reservation_released"} {
 		s.deliver(result(name, newID()))
 	}
@@ -578,12 +656,12 @@ func TestEventsFromOthers(t *testing.T) {
 func TestDatabaseConstraints(t *testing.T) {
 	s := newShops(t)
 	display := s.openDisplay("alice", s.readyShop("alice"), 1, "bread", 40, 10)
-	s.now = s.now.Add(time.Hour)
-	s.visit(1)
+	s.buy("bread", 5)
 	for name, statement := range map[string]string{
-		"負の残り":       "UPDATE displays SET remaining = -1",
-		"並べた数を超える残り": "UPDATE displays SET remaining = 11",
-		"同じ日の2回目の販売": "INSERT INTO sales SELECT gen_random_uuid(), display_id, player_id, quantity, total, date, status, requested_at FROM sales",
+		"負の残り":               "UPDATE displays SET remaining = -1",
+		"並べた数を超える残り":         "UPDATE displays SET remaining = 11",
+		"同じ買い物で同じ棚からの2回目の販売": "INSERT INTO sales SELECT gen_random_uuid(), display_id, player_id, quantity, total, date, status, requested_at, purchase_id FROM sales",
+		"買い物のない途中の販売":        "UPDATE sales SET purchase_id = NULL",
 	} {
 		if _, err := s.pool.Exec(t.Context(), statement); err == nil {
 			t.Errorf("%s is allowed for %s", name, display)

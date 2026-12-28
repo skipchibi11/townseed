@@ -8,6 +8,12 @@ type GameTime int64
 // Day はゲーム内の1日。
 const Day GameTime = 24 * 60 * 60
 
+const (
+	hour GameTime = 60 * 60
+	// HoursPerDay は、ゲーム内の1日の時間数。
+	HoursPerDay = int64(Day / hour)
+)
+
 // Calendar は現実時刻をゲーム内時間に換算する。全サービスで同じ設定を使う。
 type Calendar struct {
 	Epoch time.Time // ゲーム内の起点に対応する現実時刻
@@ -25,3 +31,6 @@ func (c Calendar) At(now time.Time) GameTime {
 
 // Date は、ゲーム内の起点を0とした日付を返す。
 func (t GameTime) Date() int64 { return int64(t / Day) }
+
+// Hour は、その日のうちに過ぎた時間数（0〜23）を返す。
+func (t GameTime) Hour() int64 { return int64(t % Day / hour) }

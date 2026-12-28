@@ -2,7 +2,7 @@ openapi: 3.1.0
 info:
   title: Townseed Shop API
   version: 1.0.0
-  description: 店舗と、棚の商品の街の客への販売。代金はWallet、商品はInventoryが確定する。
+  description: 店舗と、棚の商品の住民への販売。代金はWallet、商品はInventoryが確定する。
 servers:
   - url: http://127.0.0.1:8089
     description: ローカル環境
@@ -12,7 +12,7 @@ paths:
   /v1/goods:
     get:
       operationId: listGoods
-      summary: 棚に並べられる加工品と、街の客が払う上限の価格
+      summary: 棚に並べられる加工品と、住民が払う上限の価格
       responses:
         "200":
           description: 加工品の一覧
@@ -32,12 +32,11 @@ paths:
             application/json:
               schema:
                 type: object
-                required: [gameTime, price, shelves, dailyDemand, shops]
+                required: [gameTime, price, shelves, shops]
                 properties:
                   gameTime: { $ref: "#/components/schemas/GameTime" }
                   price: { type: integer, format: int64, minimum: 1, description: 今、新しく設置するときの価格（シード） }
                   shelves: { type: integer, format: int64, minimum: 1, description: 1つの店舗にある棚の数 }
-                  dailyDemand: { type: integer, format: int64, minimum: 1, description: 街の客が、ゲーム内の1日に1つの棚から買う数の上限 }
                   shops: { type: array, items: { $ref: "#/components/schemas/Shop" } }
         # unauthenticated
         "401": { $ref: "#/components/responses/Error" }
@@ -195,7 +194,7 @@ components:
       required: [item, basePrice]
       properties:
         item: { $ref: "#/components/schemas/GoodsId" }
-        basePrice: { type: integer, format: int64, minimum: 1, description: 街の客が払う上限の価格（シード） }
+        basePrice: { type: integer, format: int64, minimum: 1, description: 住民が払う上限の価格（シード） }
     Shop:
       type: object
       required: [id, parcelId, price, status, cancelReason, displays]

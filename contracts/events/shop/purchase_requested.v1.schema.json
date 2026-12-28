@@ -1,0 +1,94 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "shop.purchase_requested.v1",
+  "description": "住民の買い物の依頼。Shopが受け、街全体で安い棚から順に選び、purchase_completedで答える",
+  "type": "object",
+  "required": [
+    "eventId",
+    "eventType",
+    "occurredAt",
+    "aggregateId",
+    "correlationId",
+    "data"
+  ],
+  "properties": {
+    "eventId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "eventType": {
+      "const": "shop.purchase_requested.v1"
+    },
+    "occurredAt": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "aggregateId": {
+      "type": "string"
+    },
+    "correlationId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "data": {
+      "type": "object",
+      "required": [
+        "purchaseId",
+        "items"
+      ],
+      "properties": {
+        "purchaseId": {
+          "type": "string",
+          "description": "買い物のID。依頼元が決め、再送にも同じIDを使う",
+          "format": "uuid"
+        },
+        "items": {
+          "type": "array",
+          "description": "欲しい品目と数。同じ品目は1回だけ含める",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "required": [
+              "item",
+              "quantity"
+            ],
+            "properties": {
+              "item": {
+                "type": "string",
+                "description": "加工品のID"
+              },
+              "quantity": {
+                "type": "integer",
+                "format": "int64",
+                "description": "欲しい数",
+                "minimum": 1
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "examples": [
+    {
+      "eventId": "0199f6c2-0000-7000-8000-00000000000a",
+      "eventType": "shop.purchase_requested.v1",
+      "occurredAt": "2026-12-28T13:00:00Z",
+      "aggregateId": "0199f6c2-0000-7000-8000-000000000009",
+      "correlationId": "0199f6c2-0000-7000-8000-00000000000b",
+      "data": {
+        "purchaseId": "0199f6c2-0000-7000-8000-000000000009",
+        "items": [
+          {
+            "item": "bread",
+            "quantity": 2
+          },
+          {
+            "item": "flour",
+            "quantity": 1
+          }
+        ]
+      }
+    }
+  ]
+}

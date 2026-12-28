@@ -24,7 +24,7 @@ subscription() {
   }"
 }
 
-for name in player-events land-events inventory-events farm-events inventory-commands wallet-events wallet-commands production-events shop-events dead-letter; do topic "$name"; done
+for name in player-events land-events inventory-events farm-events inventory-commands wallet-events wallet-commands production-events shop-events shop-commands dead-letter; do topic "$name"; done
 
 subscription land.player-events
 subscription land.wallet-events
@@ -43,11 +43,13 @@ subscription production.inventory-events
 subscription shop.land-events
 subscription shop.wallet-events
 subscription shop.inventory-events
+subscription shop.shop-commands
 subscription town.farm-events
 subscription town.production-events
 subscription town.shop-events
 subscription population.land-events
 subscription population.wallet-events
+subscription population.shop-events
 
 # 失敗し続けたイベントを調査するための受け皿。最後に作り、ヘルスチェックの目印にする
 curl -fsS -o /dev/null -X PUT -H 'Content-Type: application/json' \

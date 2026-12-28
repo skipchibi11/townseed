@@ -84,11 +84,7 @@ func run(logger *slog.Logger) error {
 		messaging.RunSubscriber(ctx, client, "shop.inventory-events", service.HandleEvent, logger)
 	})
 	background.Go(func() {
-		every(ctx, time.Second, func() {
-			if _, err := service.ReceiveVisitors(ctx); err != nil && ctx.Err() == nil {
-				logger.Error("receiving visitors failed", "error", err)
-			}
-		})
+		messaging.RunSubscriber(ctx, client, "shop.shop-commands", service.HandleEvent, logger)
 	})
 	background.Go(func() {
 		every(ctx, 10*time.Second, func() {

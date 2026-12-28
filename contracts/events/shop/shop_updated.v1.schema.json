@@ -56,7 +56,7 @@
         },
         "visits": {
           "type": "integer",
-          "description": "街の客が買い物に来た回数の合計",
+          "description": "住民が買い物に来た回数の合計",
           "minimum": 0
         },
         "version": {

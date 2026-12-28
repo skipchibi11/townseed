@@ -84,3 +84,42 @@ func TestDate(t *testing.T) {
 		}
 	}
 }
+
+func TestShop(t *testing.T) {
+	for _, population := range []int64{20, 23, 100, 1000} {
+		day := Census{Date: 3, Population: population}
+		got := map[ItemID]int64{}
+		var most int64
+		for hour := range HoursPerDay {
+			var sum int64
+			for _, d := range day.Shop(hour + 1) {
+				got[d.Item] += d.Quantity
+				sum += d.Quantity
+			}
+			most = max(most, sum)
+		}
+		for _, d := range day.Demands() { // 1時間ずつ買っても、1日の合計は変わらない
+			if got[d.Item] != d.Quantity {
+				t.Errorf("%d people bought %d %s, want %d", population, got[d.Item], d.Item, d.Quantity)
+			}
+		}
+		if average := population / HoursPerDay; most > average+5 {
+			t.Errorf("%d people bought %d in an hour, average %d", population, most, average)
+		}
+		if again := day.Shop(HoursPerDay); len(again) != 0 {
+			t.Errorf("bought twice: %v", again)
+		}
+	}
+	day := Census{Population: 20, Hours: 7}
+	if first := day.Shop(8); len(first) > 5 || day.Hours != 8 {
+		t.Errorf("got %v, %+v", first, day)
+	}
+}
+
+func TestHour(t *testing.T) {
+	for time, want := range map[GameTime]int64{0: 0, 3599: 0, 3600: 1, Day - 1: 23, Day: 0, 3*Day + 7200: 2} {
+		if got := time.Hour(); got != want {
+			t.Errorf("hour of %d = %d, want %d", time, got, want)
+		}
+	}
+}

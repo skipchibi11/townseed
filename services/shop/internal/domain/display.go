@@ -14,12 +14,8 @@ var (
 	ErrPriceTooHigh    = errors.New("unit price is above the base price")
 )
 
-const (
-	// Shelves は、1つの店舗にある棚の数。
-	Shelves = 3
-	// DailyDemand は、街の客がゲーム内の1日に、1つの棚から買う数の上限。
-	DailyDemand = 5
-)
+// Shelves は、1つの店舗にある棚の数。
+const Shelves = 3
 
 type (
 	DisplayID     string
@@ -29,7 +25,7 @@ type (
 const (
 	DisplayReserving   DisplayStatus = "reserving"   // 在庫の引当待ち
 	DisplayOpen        DisplayStatus = "open"        // 販売中
-	DisplayWithdrawing DisplayStatus = "withdrawing" // 出庫待ちの販売と、引当の解除待ち
+	DisplayWithdrawing DisplayStatus = "withdrawing" // 途中の販売と、引当の解除待ち
 	DisplayWithdrawn   DisplayStatus = "withdrawn"   // 取り下げ済み
 	DisplaySoldOut     DisplayStatus = "sold_out"    // 完売
 	DisplayRejected    DisplayStatus = "rejected"    // 在庫を引き当てられなかった
@@ -47,7 +43,6 @@ type Display struct {
 	Remaining    int64
 	Status       DisplayStatus
 	RejectReason string
-	VisitedDate  int64 // 街の客が最後に来た、ゲーム内の日付。並べた日には来ない
 }
 
 // Place は、棚に商品を並べ始める。
@@ -73,12 +68,8 @@ func (s Shop) Place(id DisplayID, player PlayerID, shelf int64, item ItemID, uni
 }
 
 // Open は、在庫を引き当てられた商品の販売を始める。
-func (d *Display) Open(today int64) (bool, error) {
-	changed, err := advance(&d.Status, DisplayReserving, DisplayOpen, DisplayWithdrawing, DisplayWithdrawn, DisplaySoldOut)
-	if changed {
-		d.VisitedDate = today
-	}
-	return changed, err
+func (d *Display) Open() (bool, error) {
+	return advance(&d.Status, DisplayReserving, DisplayOpen, DisplayWithdrawing, DisplayWithdrawn, DisplaySoldOut)
 }
 
 // Reject は、在庫を引き当てられなかった陳列を終える。
@@ -93,20 +84,24 @@ func (d *Display) Reject(reason string) (bool, error) {
 	return changed, err
 }
 
-// Visit は、前回から過ぎた日数分の街の客に、まとめて売る。
-func (d *Display) Visit(id SaleID, today int64) (Sale, error) {
-	days := today - d.VisitedDate
-	if d.Status != DisplayOpen || d.Remaining < 1 || days < 1 {
+// Sell は、住民が欲しい数のうち、残っている分だけを売り始める。
+func (d *Display) Sell(id SaleID, purchase PurchaseID, wanted, today int64) (Sale, error) {
+	quantity := min(wanted, d.Remaining)
+	if d.Status != DisplayOpen || quantity < 1 {
 		return Sale{}, ErrDisplayNotOpen
 	}
-	quantity := d.Remaining
-	if days <= quantity/DailyDemand { // 掛け算があふれないよう、日数を先に比べる
-		quantity = days * DailyDemand
-	}
 	d.Remaining -= quantity
-	d.VisitedDate = today
-	return Sale{ID: id, Display: d.ID, Player: d.Player, Quantity: quantity,
-		Total: d.UnitPrice * Money(quantity), Date: today, Status: SaleIssuing}, nil
+	return Sale{ID: id, Purchase: purchase, Display: d.ID, Player: d.Player, Quantity: quantity,
+		Total: d.UnitPrice * Money(quantity), Date: today, Status: SaleHolding}, nil
+}
+
+// Restock は、取り消した販売の商品を棚に戻す。
+func (d *Display) Restock(quantity int64) error {
+	if (d.Status != DisplayOpen && d.Status != DisplayWithdrawing) || quantity < 1 || quantity > d.Quantity-d.Remaining {
+		return ErrInvalidTransition
+	}
+	d.Remaining += quantity
+	return nil
 }
 
 // Withdraw は販売を止める。すでに取り下げていればfalseを返す。
@@ -121,9 +116,9 @@ func (d *Display) Withdraw(player PlayerID) (bool, error) {
 	return changed, err
 }
 
-// CloseIfSoldOut は、残りも出庫待ちの販売もなければ完売とし、棚を空ける。
-func (d *Display) CloseIfSoldOut(issuing bool) bool {
-	if d.Status != DisplayOpen || d.Remaining > 0 || issuing {
+// CloseIfSoldOut は、残りも途中の販売もなければ完売とし、棚を空ける。
+func (d *Display) CloseIfSoldOut(pending bool) bool {
+	if d.Status != DisplayOpen || d.Remaining > 0 || pending {
 		return false
 	}
 	d.Status = DisplaySoldOut

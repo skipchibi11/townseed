@@ -101,11 +101,10 @@ func (h handler) listShops(w http.ResponseWriter, r *http.Request, playerID stri
 	}
 	seconds, rate := h.service.GameTime()
 	writeJSON(w, http.StatusOK, map[string]any{
-		"gameTime":    map[string]any{"seconds": seconds, "rate": rate},
-		"price":       domain.ShopPrice,
-		"shelves":     domain.Shelves,
-		"dailyDemand": domain.DailyDemand,
-		"shops":       body,
+		"gameTime": map[string]any{"seconds": seconds, "rate": rate},
+		"price":    domain.ShopPrice,
+		"shelves":  domain.Shelves,
+		"shops":    body,
 	})
 }
 

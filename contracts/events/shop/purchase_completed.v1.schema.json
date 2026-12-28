@@ -1,0 +1,67 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "shop.purchase_completed.v1",
+  "description": "住民の買い物で、買える数が決まった。品切れか残高不足で買えなければ、boughtは0になる",
+  "type": "object",
+  "required": [
+    "eventId",
+    "eventType",
+    "occurredAt",
+    "aggregateId",
+    "correlationId",
+    "data"
+  ],
+  "properties": {
+    "eventId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "eventType": {
+      "const": "shop.purchase_completed.v1"
+    },
+    "occurredAt": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "aggregateId": {
+      "type": "string"
+    },
+    "correlationId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "data": {
+      "type": "object",
+      "required": [
+        "purchaseId",
+        "bought"
+      ],
+      "properties": {
+        "purchaseId": {
+          "type": "string",
+          "description": "買い物のID。依頼元が決め、再送にも同じIDを使う",
+          "format": "uuid"
+        },
+        "bought": {
+          "type": "integer",
+          "format": "int64",
+          "description": "代金を確保できた数の、全品目の合計",
+          "minimum": 0
+        }
+      }
+    }
+  },
+  "examples": [
+    {
+      "eventId": "0199f6c2-0000-7000-8000-00000000000a",
+      "eventType": "shop.purchase_completed.v1",
+      "occurredAt": "2026-12-28T13:00:00Z",
+      "aggregateId": "0199f6c2-0000-7000-8000-000000000009",
+      "correlationId": "0199f6c2-0000-7000-8000-00000000000b",
+      "data": {
+        "purchaseId": "0199f6c2-0000-7000-8000-000000000009",
+        "bought": 2
+      }
+    }
+  ]
+}

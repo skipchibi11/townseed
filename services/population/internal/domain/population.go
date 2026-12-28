@@ -35,11 +35,13 @@ type Demand struct {
 func Limit(parcels int64) int64 { return MinPopulation + parcels*ResidentsPerParcel }
 
 // Census は、ゲーム内の1日の人口と買い物。Wantedは住民が欲しがった数、Boughtはそのうち買えた数。
+// Hoursは、その日のうち、買い物を依頼した時間数。
 type Census struct {
 	Date       int64
 	Population int64
 	Wanted     int64
 	Bought     int64
+	Hours      int64
 }
 
 // FirstDay は、人口の記録を始める日を返す。
@@ -80,6 +82,21 @@ func (c Census) Demands() []Demand {
 	for i := range c.Population % n {
 		demands[(c.Date+i)%n].Quantity++
 	}
+	return demands
+}
+
+// Shop は、まだ依頼していないuntil時までの買い物で欲しい数を、品目ごとに返す。欲しい物がなければ空になる。
+// 1日分を24等分した端数は、1日の合計がDemandsと一致し、品目ごとに買う時間がずれるように切り捨てる。
+func (c *Census) Shop(until int64) []Demand {
+	var demands []Demand
+	for i, d := range c.Demands() {
+		offset := HoursPerDay * int64(i) / int64(len(goods))
+		by := func(hour int64) int64 { return (d.Quantity*hour + offset) / HoursPerDay }
+		if quantity := by(until) - by(c.Hours); quantity > 0 {
+			demands = append(demands, Demand{d.Item, quantity})
+		}
+	}
+	c.Hours = until
 	return demands
 }
 

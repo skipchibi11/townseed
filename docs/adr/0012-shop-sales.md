@@ -1,6 +1,6 @@
 # ADR 0012: 棚の商品を引き当てておき、売れた分だけを出庫してから代金を発行する
 
-- 状態: 承認（2026-12-27）、Wallet、Inventory、Shopに実装済み
+- 状態: 承認（2026-12-27）、Wallet、Inventory、Shopに実装済み。街の客への販売は [ADR 0016](0016-residents-purchases.md) で置き換えた
 
 ## 背景
 

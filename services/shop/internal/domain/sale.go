@@ -5,19 +5,24 @@ import "errors"
 var ErrSaleNotFound = errors.New("sale is not found")
 
 type (
-	SaleID     string
+	SaleID string
+	// PurchaseID は、住民の1回の買い物。複数の棚からの販売をまとめる。
+	PurchaseID string
 	SaleStatus string
 )
 
 const (
-	SaleIssuing   SaleStatus = "issuing"   // 商品の出庫待ち
-	SalePaying    SaleStatus = "paying"    // 代金の受け取り待ち
+	SaleHolding   SaleStatus = "holding"   // 住民の代金の確保待ち
+	SaleIssuing   SaleStatus = "issuing"   // 商品の出庫待ち。もう取り消せない
+	SalePaying    SaleStatus = "paying"    // 支払い待ち
 	SaleCompleted SaleStatus = "completed" // 代金を受け取った
+	SaleCancelled SaleStatus = "cancelled" // 住民の残高が足りず、売れなかった
 )
 
-// Sale は、1つの棚から街の客に売れた商品と、その代金。停止中に過ぎた日の分は1件にまとめる。
+// Sale は、1つの棚から住民に売れた商品と、その代金。
 type Sale struct {
 	ID       SaleID
+	Purchase PurchaseID
 	Display  DisplayID
 	Player   PlayerID // 代金を受け取る店主
 	Quantity int64
@@ -25,6 +30,14 @@ type Sale struct {
 	Date     int64 // 売れた、ゲーム内の日付
 	Status   SaleStatus
 }
+
+// FundsHeld は、住民の代金を確保できたことを記録する。
+func (s *Sale) FundsHeld() (bool, error) {
+	return advance(&s.Status, SaleHolding, SaleIssuing, SalePaying, SaleCompleted)
+}
+
+// Cancel は、代金を確保できなかった販売を取り消す。
+func (s *Sale) Cancel() (bool, error) { return advance(&s.Status, SaleHolding, SaleCancelled) }
 
 // Issued は、商品を出庫できたことを記録する。
 func (s *Sale) Issued() (bool, error) {

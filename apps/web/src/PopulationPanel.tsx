@@ -24,6 +24,7 @@ export function PopulationPanel({ population: town }: { population: Population |
       </section>
       <section>
         <h2>住民が今日欲しい物</h2>
+        <p><small>1日のうち少しずつ、街の店舗の安い棚から順に買います</small></p>
         <ul>
           {town.demands.map(({ item, quantity }) => <li key={item}><span>{itemName(item)}</span><span>{count(quantity)}個</span></li>)}
         </ul>

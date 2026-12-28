@@ -7,11 +7,12 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
+	"github.com/townseed/townseed/services/population/internal/application"
 	"github.com/townseed/townseed/services/population/internal/domain"
 )
 
 const (
-	selectDays = "SELECT date, population, wanted, bought FROM days "
+	selectDays = "SELECT date, population, wanted, bought, hours FROM days "
 	countOwned = "SELECT count(*) FROM owned_parcels"
 )
 
@@ -38,8 +39,8 @@ func (t transaction) AddOwnedParcel(ctx context.Context, id domain.ParcelID) err
 	return err
 }
 
-func (t transaction) LastDay(ctx context.Context) (domain.Census, bool, error) {
-	rows, err := t.tx.Query(ctx, selectDays+"ORDER BY date DESC LIMIT 1")
+func (t transaction) LockLastDay(ctx context.Context) (domain.Census, bool, error) {
+	rows, err := t.tx.Query(ctx, selectDays+"ORDER BY date DESC LIMIT 1 FOR UPDATE")
 	if err != nil {
 		return domain.Census{}, false, err
 	}
@@ -79,5 +80,42 @@ func (t transaction) LockStalledAllowances(ctx context.Context, before time.Time
 
 func (t transaction) SaveAllowanceRequest(ctx context.Context, allowanceID string, requestedAt time.Time) error {
 	_, err := t.tx.Exec(ctx, "UPDATE days SET requested_at = $2 WHERE allowance_id = $1", allowanceID, requestedAt)
+	return err
+}
+
+func (t transaction) IsWaiting(ctx context.Context, date int64) (waiting bool, err error) {
+	err = t.tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM days WHERE date = $1 AND issued IS NULL)
+		OR EXISTS (SELECT 1 FROM purchases WHERE bought IS NULL)`, date).Scan(&waiting)
+	return waiting, err
+}
+
+func (t transaction) SaveHours(ctx context.Context, day domain.Census) error {
+	_, err := t.tx.Exec(ctx, "UPDATE days SET hours = $2 WHERE date = $1", day.Date, day.Hours)
+	return err
+}
+
+func (t transaction) AddPurchase(ctx context.Context, p application.Purchase, wanted int64, requestedAt time.Time) error {
+	_, err := t.tx.Exec(ctx, `INSERT INTO purchases (id, date, from_hour, to_hour, wanted, requested_at) VALUES ($1, $2, $3, $4, $5, $6)`,
+		p.ID, p.Date, p.From, p.To, wanted, requestedAt)
+	return err
+}
+
+func (t transaction) CompletePurchase(ctx context.Context, id string, bought int64) error {
+	_, err := t.tx.Exec(ctx, `WITH done AS (UPDATE purchases SET bought = $2 WHERE id = $1 AND bought IS NULL RETURNING date, wanted, bought)
+		UPDATE days SET wanted = days.wanted + done.wanted, bought = days.bought + done.bought FROM done WHERE days.date = done.date`, id, bought)
+	return err
+}
+
+func (t transaction) LockStalledPurchases(ctx context.Context, before time.Time, limit int) ([]application.Purchase, error) {
+	rows, err := t.tx.Query(ctx, `SELECT p.id::text, date, population, from_hour, to_hour FROM purchases p JOIN days USING (date)
+		WHERE p.bought IS NULL AND p.requested_at <= $1 ORDER BY p.requested_at LIMIT $2 FOR UPDATE OF p SKIP LOCKED`, before, limit)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, pgx.RowToStructByPos[application.Purchase])
+}
+
+func (t transaction) SavePurchaseRequest(ctx context.Context, id string, requestedAt time.Time) error {
+	_, err := t.tx.Exec(ctx, "UPDATE purchases SET requested_at = $2 WHERE id = $1", id, requestedAt)
 	return err
 }

@@ -1,6 +1,6 @@
 # ドメインモデル
 
-Phase 1〜2と、Phase 3で実装した分を対象とする。Player、Parcel、Field、Stock、Account、Hold、LedgerEntry、ParcelPurchase、Reservation、Transfer、Issue、Receipt、Listing、Order、Workshop、Run、Shop、Display、Sale、Payout、Allowanceは実装済み。
+Phase 1〜2と、Phase 3で実装した分を対象とする。Player、Parcel、Field、Stock、Account、Hold、LedgerEntry、ParcelPurchase、Reservation、Transfer、Issue、Receipt、Listing、Order、Workshop、Run、Shop、Display、Sale、Payout、Allowance、Censusは実装済み。
 
 ## 集約
 
@@ -142,12 +142,13 @@ classDiagram
             int64 quantity
             int64 remaining
             DisplayStatus status
-            int64 visitedDate
-            visit(today)
+            sell(purchase, wanted)
+            restock(quantity)
             withdraw(player)
         }
         class Sale {
             SaleId id
+            PurchaseId purchase
             int64 quantity
             Money total
             int64 date
@@ -221,13 +222,13 @@ classDiagram
 | Workshop | 1区画に1つ。商工業地に、その所有者だけが設置できる。代金を確保するまで使えない |
 | Run | 1つの加工場で同時に進む製造は1つ。1〜10回分。状態は決まった順にだけ進み、期限より前に完成しない |
 | Shop | 1区画に1つ。商工業地に、その所有者だけが設置できる。代金を確保するまで使えない |
-| Display | `0 ≤ remaining ≤ quantity`。加工品だけで、販売価格は1以上かつ基準価格以下。1つの棚に進行中の陳列は1つ。並べた日には売れない |
-| Sale | 1つの陳列で、同じゲーム内の日付に1件だけ。数は1日あたり5個まで。出庫してから代金を受け取る |
+| Display | `0 ≤ remaining ≤ quantity`。加工品だけで、販売価格は1以上かつ基準価格以下。1つの棚に進行中の陳列は1つ |
+| Sale | 1つの陳列で、同じ買い物に1件だけ。住民の代金を確保してから出庫し、出庫してから支払いを受ける。確保できなければ取り消し、商品を棚に戻す |
 | Account | `0 ≤ held ≤ balance`。運営の口座だけは負の残高を認める。全口座の残高の合計は0 |
 | Hold | 支払えるのはプレイヤーと住民、受け取れるのはプレイヤーと運営だけ。支払先と金額は後から変えない。支払いと解除は、確保中のものにどちらか1回だけ |
 | Payout | 金額は1以上。同じIDの支払いは1回だけ |
 | Allowance | 発行後の住民の残高は、発行の前から超えていない限り上限を超えない。同じIDの発行は1回だけ |
-| Census | 1日に1件。人口は20人を下回らず、増えるときに上限を超えない。買えた数は、欲しがった数を超えない |
+| Census | 1日に1件。人口は20人を下回らず、増えるときに上限を超えない。買えた数は、欲しがった数を超えない。結果を待つ買い物は1件だけで、1日分がそろうまで次の日へ進まない |
 | LedgerEntry | 金額は1以上。作成後に変更しない。移動元と移動先は異なる口座 |
 
 同時更新では、集約の版による楽観的ロックか行ロックを使い、数量と残高にはCHECK制約も付ける。
@@ -323,7 +324,7 @@ stateDiagram-v2
     Reserving --> Rejected: 在庫不足
     Open --> SoldOut: 残りが0で、出庫待ちの販売もない
     Open --> Withdrawing: 取り下げ
-    Withdrawing --> Withdrawn: 出庫待ちの販売が終わり、引当を解除
+    Withdrawing --> Withdrawn: 途中の販売が終わり、引当を解除
     SoldOut --> [*]
     Withdrawn --> [*]
     Rejected --> [*]
@@ -333,10 +334,13 @@ stateDiagram-v2
 
 ```mermaid
 stateDiagram-v2
-    [*] --> Issuing: 日付が変わり、街の客が買う
+    [*] --> Holding: 住民が買う
+    Holding --> Issuing: 住民の代金を確保
+    Holding --> Cancelled: 残高不足。商品を棚に戻す
     Issuing --> Paying: 引当から商品を出庫
-    Paying --> Completed: 運営から代金を受け取る
+    Paying --> Completed: 代金を受け取る
     Completed --> [*]
+    Cancelled --> [*]
 ```
 
 ## ドメインイベント（Phase 1）
@@ -383,4 +387,5 @@ stateDiagram-v2
 | `farm.field_updated` | Farm | 畑の作成、成長の開始、収穫のたびに、Townが畑の様子を更新する |
 | `production.workshop_updated` | Production | 加工場が使えるようになった時と、製造の開始、完了のたびに、Townが加工場の様子を更新する |
 | `wallet.allowance_completed` | Wallet | 住民の口座へ発行した。Populationが、その日の発行額を記録する |
+| `shop.purchase_completed` | Shop | 住民の買い物で買える数が決まった。Populationが、その日の記録に加える |
 | `shop.shop_updated` | Shop | 店舗が使えるようになった時と、陳列の開始、終了、販売のたびに、Townが店舗の様子を更新する |

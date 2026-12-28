@@ -81,9 +81,12 @@ func run(logger *slog.Logger) error {
 		messaging.RunSubscriber(ctx, client, "population.wallet-events", service.HandleEvent, logger)
 	})
 	background.Go(func() {
+		messaging.RunSubscriber(ctx, client, "population.shop-events", service.HandleEvent, logger)
+	})
+	background.Go(func() {
 		every(ctx, time.Second, func() {
-			if _, err := service.AdvanceDays(ctx); err != nil && ctx.Err() == nil {
-				logger.Error("advancing days failed", "error", err)
+			if _, err := service.Advance(ctx); err != nil && ctx.Err() == nil {
+				logger.Error("advancing the population failed", "error", err)
 			}
 		})
 	})

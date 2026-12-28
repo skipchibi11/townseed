@@ -17,8 +17,6 @@ func TestEventContracts(t *testing.T) {
 		"wallet/hold_placed":                 func() any { return &holdData{} },
 		"wallet/hold_rejected":               func() any { return &holdRejectedData{} },
 		"wallet/hold_settled":                func() any { return &holdData{} },
-		"wallet/payout_requested":            func() any { return &payoutRequestedData{} },
-		"wallet/payout_completed":            func() any { return &payoutData{} },
 		"inventory/reservation_requested":    func() any { return &reservationRequestedData{} },
 		"inventory/reservation_placed":       func() any { return &reservationData{} },
 		"inventory/reservation_rejected":     func() any { return &reservationRejectedData{} },
@@ -26,6 +24,8 @@ func TestEventContracts(t *testing.T) {
 		"inventory/reservation_released":     func() any { return &reservationData{} },
 		"inventory/reserved_issue_requested": func() any { return &reservedIssueRequestedData{} },
 		"inventory/reserved_issue_completed": func() any { return &reservedIssueData{} },
+		"shop/purchase_requested":            func() any { return &purchaseRequestedData{} },
+		"shop/purchase_completed":            func() any { return &purchaseCompletedData{} },
 		"shop/shop_updated":                  func() any { return &ShopView{} },
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -38,9 +38,6 @@ func TestEventContracts(t *testing.T) {
 				t.Fatalf("schema has no examples: %v", err)
 			}
 			for _, example := range schema.Examples {
-				if bytes.Contains(example.Data, []byte(`"kind": "player"`)) {
-					continue // Shopが依頼するのは運営への支払いだけ
-				}
 				data := newData()
 				decoder := json.NewDecoder(bytes.NewReader(example.Data))
 				decoder.DisallowUnknownFields()

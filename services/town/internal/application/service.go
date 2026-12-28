@@ -27,7 +27,7 @@ type Workshop struct {
 type Shop struct {
 	Parcel  string `json:"parcelId"`
 	Stocked bool   `json:"stocked"`
-	Visits  int64  `json:"visits"` // 街の客が買い物に来た回数の合計
+	Visits  int64  `json:"visits"` // 住民が買い物に来た回数の合計
 	Version int64  `json:"version"`
 }
 

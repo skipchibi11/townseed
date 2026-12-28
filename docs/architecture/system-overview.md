@@ -228,37 +228,43 @@ sequenceDiagram
 
 ProductionとInventory間の矢印はすべてPub/Sub経由である。
 
-### 街の客への販売（Phase 3）
+### 住民の買い物（Phase 4）
 
-店舗の設置も、土地の購入と同じ流れで進む。棚の商品は並べたときに引き当て、売れた分だけを出庫する（[ADR 0012](../adr/0012-shop-sales.md)）。
+店舗の設置も、土地の購入と同じ流れで進む。棚の商品は並べたときに引き当て、売れた分だけを出庫する（[ADR 0012](../adr/0012-shop-sales.md)）。買い手と代金の流れは [ADR 0016](../adr/0016-residents-purchases.md) に記録した。
 
 ```mermaid
 sequenceDiagram
-    actor P as 店主
+    participant R as Population
     participant S as Shop
     participant I as Inventory
     participant W as Wallet
 
-    P->>S: 棚への陳列（Idempotency-Key）
-    S-->>P: 202 Accepted
-    S->>I: 商品の引当を依頼
-    I-->>S: 引当済み
-    S->>S: 販売を始め、今日の日付を記録
-    loop 1秒ごと
-        S->>S: 日付が変わった陳列を探し、過ぎた日数分の販売を記録
+    R->>W: 1日分の、住民への発行を依頼
+    W-->>R: 発行済み
+    loop ゲーム内の1時間ごと
+        R->>S: 買い物を依頼（品目と数）
+        S->>S: 安い棚から順に選ぶ
+        S->>W: 棚ごとに、住民の代金の確保を依頼
+        alt 住民の残高が足りない
+            W-->>S: 確保できない
+            S->>S: 商品を棚に戻す
+        else 確保できた
+            W-->>S: 確保済み
+        end
+        S-->>R: 買えた数
+        S->>I: 確保できた分の、引当済み商品の出庫を依頼
+        I-->>S: 出庫済み
+        S->>W: 店主への支払いを依頼
+        W-->>S: 支払い済み
     end
-    S->>I: 引当済み商品の出庫を依頼
-    I-->>S: 出庫済み
-    S->>W: 運営の口座からの支払いを依頼
-    W-->>S: 支払い済み
-    S->>S: 販売を完了
+    R->>R: 満足度から、次の日の人口を決める
 ```
 
-Shop、Inventory、Wallet間の矢印はすべてPub/Sub経由である。商品の出庫が後戻りしない境目となる。
+Population、Shop、Inventory、Wallet間の矢印はすべてPub/Sub経由である。代金の確保が後戻りしない境目となる。
 
 ## 時間
 
-作物の状態は定期更新せず、開始時刻と現在のゲーム内時間から計算する。このため、ログアウト中やサーバー停止中も成長が進む（[ADR 0003](../adr/0003-game-time.md)）。製造の完了や自動販売のように、誰も見ていなくても他サービスへ影響する処理は、担当サービスが期限を過ぎたものをDBから定期的に探して行う（[ADR 0009](../adr/0009-production-and-shop.md)）。製造の完了はProductionが、店舗の販売はShopが、人口の1日ごとの更新はPopulationが行う。
+作物の状態は定期更新せず、開始時刻と現在のゲーム内時間から計算する。このため、ログアウト中やサーバー停止中も成長が進む（[ADR 0003](../adr/0003-game-time.md)）。製造の完了や自動販売のように、誰も見ていなくても他サービスへ影響する処理は、担当サービスが期限を過ぎたものをDBから定期的に探して行う（[ADR 0009](../adr/0009-production-and-shop.md)）。製造の完了はProductionが、住民の買い物の依頼と、人口の1日ごとの更新はPopulationが行う。
 
 ## 技術選定
 

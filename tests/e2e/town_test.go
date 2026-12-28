@@ -54,14 +54,14 @@ func TestTown(t *testing.T) {
 		return w["working"] == false && s["stocked"] == false && s["visits"] == 0.0
 	})
 	receive(t, name, owner, "wheat", 60)
-	receive(t, name, owner, "bread", 12)
+	receive(t, name, owner, "bread", 6)
 	run := startRun(t, owner, workshop, "flour", 10) // ゲーム内の10日
 	eventually(t, "working", func() bool { return scenery(t, visitor, "workshops", business)["working"] == true })
 
 	if _, err := compose("kill", "town"); err != nil {
 		t.Fatal(err)
 	}
-	bread := placeDisplay(t, owner, shopID, 1, "bread", 40, 12) // 3日で売り切れる
+	bread := placeDisplay(t, owner, shopID, 1, "bread", 40, 6)
 	eventually(t, "wheat harvested", func() bool {
 		code, _ := request(t, owner, "POST", farm+"/v1/plantings/"+planting(t, owner)["id"].(string)+"/harvest", nil)
 		return code == 200
@@ -74,7 +74,7 @@ func TestTown(t *testing.T) {
 	eventually(t, "changes during the downtime", func() bool {
 		f, w, s := scenery(t, visitor, "fields", farmland), scenery(t, visitor, "workshops", business), scenery(t, visitor, "shops", business)
 		visits, _ := s["visits"].(float64)
-		return f != nil && f["crop"] == nil && w["working"] == false && s["stocked"] == false && visits >= 1 && visits <= 3
+		return f != nil && f["crop"] == nil && w["working"] == false && s["stocked"] == false && visits >= 1 && visits <= 6
 	})
 
 	for kind, want := range map[string][]string{

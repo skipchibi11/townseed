@@ -15,7 +15,7 @@ import (
 var ErrNotStarted = errors.New("population is not recorded yet")
 
 const (
-	// StalledAfter は、Walletの結果が届かない依頼を再送するまでの時間。
+	// StalledAfter は、WalletとShopの結果が届かない依頼を再送するまでの時間。
 	StalledAfter = 30 * time.Second
 	batchLimit   = 100
 )
@@ -34,8 +34,8 @@ type Tx interface {
 	MarkProcessed(ctx context.Context, eventID string) (bool, error)
 	AddOwnedParcel(ctx context.Context, id domain.ParcelID) error
 	CountOwnedParcels(ctx context.Context) (int64, error)
-	// LastDay は、記録がなければfalseを返す。
-	LastDay(ctx context.Context) (domain.Census, bool, error)
+	// LockLastDay は、最後の日をロックして返す。記録がなければfalseを返す。
+	LockLastDay(ctx context.Context) (domain.Census, bool, error)
 	// AddDay は、日と、その日の発行のIDを保存する。その日がすでにあればfalseを返す。
 	AddDay(ctx context.Context, day domain.Census, allowanceID string, requestedAt time.Time) (bool, error)
 	// CompleteAllowance は、発行された金額を保存する。知らないIDは無視する。
@@ -43,7 +43,28 @@ type Tx interface {
 	// LockStalledAllowances は、before以前に依頼して結果が届いていない日をロックし、発行のIDとともに返す。
 	LockStalledAllowances(ctx context.Context, before time.Time, limit int) (map[string]domain.Census, error)
 	SaveAllowanceRequest(ctx context.Context, allowanceID string, requestedAt time.Time) error
+	// IsWaiting は、その日の発行か買い物の結果を待っているかを返す。
+	IsWaiting(ctx context.Context, date int64) (bool, error)
+	SaveHours(ctx context.Context, day domain.Census) error
+	AddPurchase(ctx context.Context, purchase Purchase, wanted int64, requestedAt time.Time) error
+	// CompletePurchase は、買えた数を保存し、その日の記録に加える。知らないIDと、記録済みのIDは無視する。
+	CompletePurchase(ctx context.Context, id string, bought int64) error
+	// LockStalledPurchases は、before以前に依頼して結果が届いていない買い物を返す。
+	LockStalledPurchases(ctx context.Context, before time.Time, limit int) ([]Purchase, error)
+	SavePurchaseRequest(ctx context.Context, id string, requestedAt time.Time) error
 	AppendEvent(ctx context.Context, event Event) error
+}
+
+// Purchase は、ある日のFromからToまでの時間の分をまとめた、住民の買い物。
+type Purchase struct {
+	ID               string
+	Date, Population int64
+	From, To         int64
+}
+
+func (p Purchase) demands() []domain.Demand {
+	day := domain.Census{Date: p.Date, Population: p.Population, Hours: p.From}
+	return day.Shop(p.To)
 }
 
 type Service struct {
@@ -95,6 +116,21 @@ type allowanceCompletedData struct {
 	Issued      domain.Money `json:"issued"`
 }
 
+type purchaseItem struct {
+	Item     domain.ItemID `json:"item"`
+	Quantity int64         `json:"quantity"`
+}
+
+type purchaseRequestedData struct {
+	PurchaseID string         `json:"purchaseId"`
+	Items      []purchaseItem `json:"items"`
+}
+
+type purchaseCompletedData struct {
+	PurchaseID string `json:"purchaseId"`
+	Bought     int64  `json:"bought"`
+}
+
 type parcelOwnerChangedData struct {
 	ParcelID domain.ParcelID `json:"parcelId"`
 	OwnerID  string          `json:"ownerId"`
@@ -102,14 +138,14 @@ type parcelOwnerChangedData struct {
 	Version  int64           `json:"version"`
 }
 
-// AdvanceDays は、今日までの日を1日ずつ始め、その日数を返す。
-// 停止中に過ぎた日も、次に呼ばれたときに1回ずつ処理する。
-func (s *Service) AdvanceDays(ctx context.Context) (count int, err error) {
-	today := s.calendar.At(s.now()).Date()
+// Advance は、過ぎた時間の分の買い物を依頼し、1日分の結果がそろった日から次の日へ進む。始めた日数を返す。
+// 停止中に過ぎた日も1日ずつ処理する。結果を待つ間は進まず、次に呼ばれたときに続きから処理する。
+func (s *Service) Advance(ctx context.Context) (count int, err error) {
+	now := s.calendar.At(s.now())
 	for {
 		more, started := false, false
 		err := s.store.InTx(ctx, func(tx Tx) (err error) {
-			more, started, err = s.startNextDay(ctx, tx, today)
+			more, started, err = s.step(ctx, tx, now)
 			return err
 		})
 		if err != nil {
@@ -124,26 +160,70 @@ func (s *Service) AdvanceDays(ctx context.Context) (count int, err error) {
 	}
 }
 
-// startNextDay は、最後の日の次の日を始める。今日に追いついていればmoreはfalseになる。
+// step は、買い物の依頼か次の日の開始を1つだけ進める。今できることがなければmoreはfalseになる。
 // ほかの処理が同じ日を始めていれば、startedはfalseになる。
-func (s *Service) startNextDay(ctx context.Context, tx Tx, today int64) (more, started bool, err error) {
-	last, found, err := tx.LastDay(ctx)
-	if err != nil || (found && last.Date >= today) {
+func (s *Service) step(ctx context.Context, tx Tx, now domain.GameTime) (more, started bool, err error) {
+	today := now.Date()
+	day, found, err := tx.LockLastDay(ctx)
+	if err != nil {
 		return false, false, err
 	}
-	day := domain.FirstDay(today)
-	if found {
-		parcels, err := tx.CountOwnedParcels(ctx)
-		if err != nil {
-			return false, false, err
-		}
-		day = last.Next(domain.Limit(parcels))
+	if !found {
+		started, err = s.startDay(ctx, tx, domain.FirstDay(today))
+		return true, started, err
 	}
+	// 住民は、その日の通貨を受け取ってから買い物をする
+	if waiting, err := tx.IsWaiting(ctx, day.Date); err != nil || waiting {
+		return false, false, err
+	}
+	until := now.Hour()
+	if day.Date < today {
+		until = domain.HoursPerDay
+	}
+	if day.Date <= today && day.Hours < until {
+		return true, false, s.shop(ctx, tx, day, until)
+	}
+	if day.Date >= today {
+		return false, false, nil
+	}
+	parcels, err := tx.CountOwnedParcels(ctx)
+	if err != nil {
+		return false, false, err
+	}
+	started, err = s.startDay(ctx, tx, day.Next(domain.Limit(parcels)))
+	return true, started, err
+}
+
+func (s *Service) startDay(ctx context.Context, tx Tx, day domain.Census) (bool, error) {
 	id := uuid.NewV7().String()
-	if started, err = tx.AddDay(ctx, day, id, s.now()); err != nil || !started {
-		return true, false, err
+	if started, err := tx.AddDay(ctx, day, id, s.now()); err != nil || !started {
+		return false, err
 	}
-	return true, true, s.requestAllowance(ctx, tx, id, day)
+	return true, s.requestAllowance(ctx, tx, id, day)
+}
+
+// shop は、until時までの分の買い物を1つにまとめて依頼する。欲しい物がなければ、時間だけを進める。
+func (s *Service) shop(ctx context.Context, tx Tx, day domain.Census, until int64) error {
+	purchase := Purchase{ID: uuid.NewV7().String(), Date: day.Date, Population: day.Population, From: day.Hours, To: until}
+	var wanted int64
+	for _, d := range day.Shop(until) {
+		wanted += d.Quantity
+	}
+	if err := tx.SaveHours(ctx, day); err != nil || wanted == 0 {
+		return err
+	}
+	if err := tx.AddPurchase(ctx, purchase, wanted, s.now()); err != nil {
+		return err
+	}
+	return s.requestPurchase(ctx, tx, purchase)
+}
+
+func (s *Service) requestPurchase(ctx context.Context, tx Tx, purchase Purchase) error {
+	data := purchaseRequestedData{PurchaseID: purchase.ID}
+	for _, d := range purchase.demands() {
+		data.Items = append(data.Items, purchaseItem(d))
+	}
+	return tx.AppendEvent(ctx, newEvent(ctx, s.now(), "shop.purchase_requested.v1", purchase.ID, data))
 }
 
 func (s *Service) requestAllowance(ctx context.Context, tx Tx, id string, day domain.Census) error {
@@ -151,38 +231,61 @@ func (s *Service) requestAllowance(ctx context.Context, tx Tx, id string, day do
 	return tx.AppendEvent(ctx, newEvent(ctx, s.now(), "wallet.allowance_requested.v1", id, allowanceRequestedData{id, amount, limit}))
 }
 
-// ResendStalled は、結果が届かない発行の依頼を同じIDで再送し、その件数を返す。
+// ResendStalled は、結果が届かない発行と買い物の依頼を同じIDで再送し、その件数を返す。
 func (s *Service) ResendStalled(ctx context.Context) (count int, err error) {
 	before := s.now().Add(-StalledAfter)
-	for {
-		n := 0
-		err := s.store.InTx(ctx, func(tx Tx) error {
-			stalled, err := tx.LockStalledAllowances(ctx, before, batchLimit)
-			if err != nil {
+	for _, resend := range []func(context.Context, Tx, time.Time) (int, error){s.resendAllowances, s.resendPurchases} {
+		for {
+			n := 0
+			err := s.store.InTx(ctx, func(tx Tx) (err error) {
+				n, err = resend(ctx, tx, before)
 				return err
+			})
+			if err != nil {
+				return count, err
 			}
-			for id, day := range stalled {
-				if err := s.requestAllowance(ctx, tx, id, day); err != nil {
-					return err
-				}
-				if err := tx.SaveAllowanceRequest(ctx, id, s.now()); err != nil {
-					return err
-				}
+			count += n
+			if n < batchLimit {
+				break
 			}
-			n = len(stalled)
-			return nil
-		})
-		if err != nil {
-			return count, err
-		}
-		count += n
-		if n < batchLimit {
-			return count, nil
 		}
 	}
+	return count, nil
 }
 
-// HandleEvent は、区画の所有者の変更と、発行の結果を処理する。関係のない種類は無視する。
+func (s *Service) resendAllowances(ctx context.Context, tx Tx, before time.Time) (int, error) {
+	stalled, err := tx.LockStalledAllowances(ctx, before, batchLimit)
+	if err != nil {
+		return 0, err
+	}
+	for id, day := range stalled {
+		if err := s.requestAllowance(ctx, tx, id, day); err != nil {
+			return 0, err
+		}
+		if err := tx.SaveAllowanceRequest(ctx, id, s.now()); err != nil {
+			return 0, err
+		}
+	}
+	return len(stalled), nil
+}
+
+func (s *Service) resendPurchases(ctx context.Context, tx Tx, before time.Time) (int, error) {
+	stalled, err := tx.LockStalledPurchases(ctx, before, batchLimit)
+	if err != nil {
+		return 0, err
+	}
+	for _, purchase := range stalled {
+		if err := s.requestPurchase(ctx, tx, purchase); err != nil {
+			return 0, err
+		}
+		if err := tx.SavePurchaseRequest(ctx, purchase.ID, s.now()); err != nil {
+			return 0, err
+		}
+	}
+	return len(stalled), nil
+}
+
+// HandleEvent は、区画の所有者の変更と、発行と買い物の結果を処理する。関係のない種類は無視する。
 func (s *Service) HandleEvent(ctx context.Context, event InboundEvent) error {
 	switch event.Type {
 	case "land.parcel_owner_changed.v1":
@@ -195,6 +298,10 @@ func (s *Service) HandleEvent(ctx context.Context, event InboundEvent) error {
 	case "wallet.allowance_completed.v1":
 		return handle(ctx, s, event, func(tx Tx, data allowanceCompletedData) error {
 			return tx.CompleteAllowance(ctx, data.AllowanceID, data.Issued)
+		})
+	case "shop.purchase_completed.v1":
+		return handle(ctx, s, event, func(tx Tx, data purchaseCompletedData) error {
+			return tx.CompletePurchase(ctx, data.PurchaseID, data.Bought)
 		})
 	}
 	return nil

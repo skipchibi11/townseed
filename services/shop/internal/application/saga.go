@@ -5,13 +5,13 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"maps"
 	"slices"
+	"uuid"
 
 	"github.com/townseed/townseed/services/shop/internal/domain"
 )
 
-// 店舗のIDを代金の確保のIDに、陳列のIDを引当のIDに、販売のIDを出庫と支払いのIDに使う。
+// 店舗のIDを代金の確保のIDに、陳列のIDを引当のIDに、販売のIDを、住民の代金の確保と出庫のIDに使う。
 
 type parcelOwnerChangedData struct {
 	ParcelID domain.ParcelID `json:"parcelId"`
@@ -20,25 +20,32 @@ type parcelOwnerChangedData struct {
 	Version  int64           `json:"version"`
 }
 
-type payeeData struct {
+type payerData struct {
 	Kind string `json:"kind"`
 }
 
+type payeeData struct {
+	Kind     string          `json:"kind"`
+	PlayerID domain.PlayerID `json:"playerId,omitempty"`
+}
+
+// holdRequestedData の支払う側は、プレイヤーならPayerID、住民ならPayerで表す。
 type holdRequestedData struct {
-	HoldID  domain.ShopID   `json:"holdId"`
-	PayerID domain.PlayerID `json:"payerId"`
+	HoldID  string          `json:"holdId"`
+	PayerID domain.PlayerID `json:"payerId,omitempty"`
+	Payer   *payerData      `json:"payer,omitempty"`
 	Payee   payeeData       `json:"payee"`
 	Amount  domain.Money    `json:"amount"`
 	Purpose string          `json:"purpose"`
 }
 
 type holdData struct {
-	HoldID domain.ShopID `json:"holdId"`
+	HoldID string `json:"holdId"`
 }
 
 type holdRejectedData struct {
-	HoldID domain.ShopID `json:"holdId"`
-	Reason string        `json:"reason"`
+	HoldID string `json:"holdId"`
+	Reason string `json:"reason"`
 }
 
 type reservationRequestedData struct {
@@ -68,18 +75,22 @@ type reservedIssueData struct {
 	ReservationID domain.DisplayID `json:"reservationId"`
 }
 
-type payoutRequestedData struct {
-	PayoutID domain.SaleID   `json:"payoutId"`
-	PayeeID  domain.PlayerID `json:"payeeId"`
-	Amount   domain.Money    `json:"amount"`
-	Purpose  string          `json:"purpose"`
+type purchaseItem struct {
+	Item     domain.ItemID `json:"item"`
+	Quantity int64         `json:"quantity"`
 }
 
-type payoutData struct {
-	PayoutID domain.SaleID `json:"payoutId"`
+type purchaseRequestedData struct {
+	PurchaseID domain.PurchaseID `json:"purchaseId"`
+	Items      []purchaseItem    `json:"items"`
 }
 
-// HandleEvent は、区画の所有者の変更と、依頼の結果を処理する。関係のない種類は無視する。
+type purchaseCompletedData struct {
+	PurchaseID domain.PurchaseID `json:"purchaseId"`
+	Bought     int64             `json:"bought"`
+}
+
+// HandleEvent は、区画の所有者の変更、住民の買い物の依頼、送った依頼の結果を処理する。関係のない種類は無視する。
 func (s *Service) HandleEvent(ctx context.Context, event InboundEvent) error {
 	switch event.Type {
 	case "land.parcel_owner_changed.v1":
@@ -91,19 +102,29 @@ func (s *Service) HandleEvent(ctx context.Context, event InboundEvent) error {
 		})
 	case "wallet.hold_placed.v1":
 		return handle(ctx, s, event, func(tx Tx, data holdData) error {
-			return s.updateShop(ctx, tx, data.HoldID, (*domain.Shop).FundsHeld)
+			if err := s.updateShop(ctx, tx, domain.ShopID(data.HoldID), (*domain.Shop).FundsHeld); err != nil {
+				return err
+			}
+			return s.decideSale(ctx, tx, domain.SaleID(data.HoldID), (*domain.Sale).FundsHeld)
 		})
 	case "wallet.hold_rejected.v1":
 		return handle(ctx, s, event, func(tx Tx, data holdRejectedData) error {
-			return s.updateShop(ctx, tx, data.HoldID, func(shop *domain.Shop) (bool, error) { return shop.Cancel(data.Reason) })
+			if err := s.updateShop(ctx, tx, domain.ShopID(data.HoldID), func(shop *domain.Shop) (bool, error) { return shop.Cancel(data.Reason) }); err != nil {
+				return err
+			}
+			return s.decideSale(ctx, tx, domain.SaleID(data.HoldID), (*domain.Sale).Cancel)
 		})
 	case "wallet.hold_settled.v1":
 		return handle(ctx, s, event, func(tx Tx, data holdData) error {
-			return s.updateShop(ctx, tx, data.HoldID, (*domain.Shop).Paid)
+			if err := s.updateShop(ctx, tx, domain.ShopID(data.HoldID), (*domain.Shop).Paid); err != nil {
+				return err
+			}
+			_, _, err := s.updateSale(ctx, tx, domain.SaleID(data.HoldID), (*domain.Sale).Paid)
+			return err
 		})
 	case "inventory.reservation_placed.v1":
 		return handle(ctx, s, event, func(tx Tx, data reservationData) error {
-			return s.updateDisplay(ctx, tx, data.ReservationID, func(d *domain.Display) (bool, error) { return d.Open(s.today()) })
+			return s.updateDisplay(ctx, tx, data.ReservationID, (*domain.Display).Open)
 		})
 	case "inventory.reservation_rejected.v1":
 		return handle(ctx, s, event, func(tx Tx, data reservationRejectedData) error {
@@ -117,11 +138,8 @@ func (s *Service) HandleEvent(ctx context.Context, event InboundEvent) error {
 		return handle(ctx, s, event, func(tx Tx, data reservedIssueData) error {
 			return s.goodsIssued(ctx, tx, data)
 		})
-	case "wallet.payout_completed.v1":
-		return handle(ctx, s, event, func(tx Tx, data payoutData) error {
-			_, err := s.updateSale(ctx, tx, data.PayoutID, (*domain.Sale).Paid)
-			return err
-		})
+	case "shop.purchase_requested.v1":
+		return handle(ctx, s, event, func(tx Tx, data purchaseRequestedData) error { return s.purchase(ctx, tx, data) })
 	}
 	return nil
 }
@@ -159,27 +177,17 @@ func (s *Service) updateShop(ctx context.Context, tx Tx, id domain.ShopID, chang
 	if err := s.saveAndRequestShop(ctx, tx, shop); err != nil || shop.Status != domain.ShopPaying {
 		return err
 	}
-	return s.announceShop(ctx, tx, id) // 使えるようになった
+	return s.announceShop(ctx, tx, id, 0) // 使えるようになった
 }
 
-// announceShop は、全員の地図に見せる店舗の様子を知らせる。
-func (s *Service) announceShop(ctx context.Context, tx Tx, id domain.ShopID) error {
-	return s.announceShops(ctx, tx, map[domain.ShopID]int64{id: 0})
-}
-
-// announceShops は、増えた買い物の回数とともに、店舗の様子を知らせる。
-// 陳列、店舗の順にロックするため、トランザクションの最後に呼ぶ。店舗どうしは、待ち合わないようにIDの順にロックする。
-func (s *Service) announceShops(ctx context.Context, tx Tx, visits map[domain.ShopID]int64) error {
-	for _, id := range slices.Sorted(maps.Keys(visits)) {
-		view, err := tx.RefreshShopView(ctx, id, visits[id])
-		if err != nil {
-			return err
-		}
-		if err := s.request(ctx, tx, "shop.shop_updated.v1", string(id), view); err != nil {
-			return err
-		}
+// announceShop は、増えた買い物の回数とともに、全員の地図に見せる店舗の様子を知らせる。
+// 店舗は最後にロックするため、トランザクションの最後に呼ぶ。
+func (s *Service) announceShop(ctx context.Context, tx Tx, id domain.ShopID, visits int64) error {
+	view, err := tx.RefreshShopView(ctx, id, visits)
+	if err != nil {
+		return err
 	}
-	return nil
+	return s.request(ctx, tx, "shop.shop_updated.v1", string(id), view)
 }
 
 // updateDisplay は陳列を進める。結果はすべての依頼元に届くため、知らないIDは無視する。
@@ -201,26 +209,111 @@ func (s *Service) updateDisplay(ctx context.Context, tx Tx, id domain.DisplayID,
 	if err := s.saveAndRequestDisplay(ctx, tx, display); err != nil || display.Status == domain.DisplayRejected {
 		return err
 	}
-	return s.announceShop(ctx, tx, display.Shop)
+	return s.announceShop(ctx, tx, display.Shop, 0)
 }
 
-// updateSale は販売を進め、進んだかどうかを返す。結果はすべての依頼元に届くため、知らないIDは無視する。
-func (s *Service) updateSale(ctx context.Context, tx Tx, id domain.SaleID, change func(*domain.Sale) (bool, error)) (bool, error) {
-	sale, err := tx.LockSale(ctx, id)
-	if errors.Is(err, domain.ErrSaleNotFound) {
-		return false, nil
+// purchase は、街全体で安い棚から順に、住民が欲しい数だけ売り始める。棚の商品が足りない分は売れない。
+// 同じ買い物が再び届いたら、結果が出ていれば同じ答えをもう一度送る。
+func (s *Service) purchase(ctx context.Context, tx Tx, data purchaseRequestedData) error {
+	if len(data.Items) == 0 || slices.ContainsFunc(data.Items, func(i purchaseItem) bool { return i.Quantity < 1 }) {
+		return fmt.Errorf("purchase %s has invalid items", data.PurchaseID)
+	}
+	added, err := tx.AddPurchase(ctx, data.PurchaseID)
+	if err != nil {
+		return err
+	}
+	if added {
+		for _, wanted := range data.Items {
+			if err := s.sell(ctx, tx, data.PurchaseID, wanted); err != nil {
+				return err
+			}
+		}
+	}
+	return s.answerPurchase(ctx, tx, data.PurchaseID)
+}
+
+func (s *Service) sell(ctx context.Context, tx Tx, purchase domain.PurchaseID, wanted purchaseItem) error {
+	// どの陳列にも1個以上あるため、欲しい数より多くの陳列は要らない
+	displays, err := tx.LockCheapestDisplays(ctx, wanted.Item, wanted.Quantity)
+	if err != nil {
+		return err
+	}
+	for _, display := range displays {
+		if wanted.Quantity == 0 {
+			break
+		}
+		sale, err := display.Sell(domain.SaleID(uuid.NewV7().String()), purchase, wanted.Quantity, s.today())
+		if err != nil {
+			return err
+		}
+		wanted.Quantity -= sale.Quantity
+		if err := tx.SaveDisplay(ctx, display, s.now()); err != nil {
+			return err
+		}
+		if err := tx.AddSale(ctx, sale, s.now()); err != nil {
+			return err
+		}
+		if err := s.requestForSale(ctx, tx, sale); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// answerPurchase は、すべての販売で代金を確保できたかがわかっていれば、買えた数を知らせる。
+func (s *Service) answerPurchase(ctx context.Context, tx Tx, id domain.PurchaseID) error {
+	bought, decided, err := tx.DecidePurchase(ctx, id)
+	if err != nil || !decided {
+		return err
+	}
+	return s.request(ctx, tx, "shop.purchase_completed.v1", string(id), purchaseCompletedData{id, bought})
+}
+
+// decideSale は、住民の代金の確保の結果を販売に反映する。確保できなければ、商品を棚に戻す。
+func (s *Service) decideSale(ctx context.Context, tx Tx, id domain.SaleID, change func(*domain.Sale) (bool, error)) error {
+	display, err := tx.LockDisplayOfSale(ctx, id)
+	if errors.Is(err, domain.ErrDisplayNotFound) {
+		return nil
 	}
 	if err != nil {
-		return false, err
+		return err
+	}
+	sale, changed, err := s.updateSale(ctx, tx, id, change)
+	if err != nil || !changed {
+		return err
+	}
+	if sale.Status == domain.SaleCancelled {
+		if err := display.Restock(sale.Quantity); err != nil {
+			return fmt.Errorf("display %s is %s: %w", display.ID, display.Status, err)
+		}
+		if err := s.saveAndRequestDisplay(ctx, tx, display); err != nil {
+			return err
+		}
+		return s.answerPurchase(ctx, tx, sale.Purchase)
+	}
+	if err := s.answerPurchase(ctx, tx, sale.Purchase); err != nil {
+		return err
+	}
+	return s.announceShop(ctx, tx, display.Shop, 1)
+}
+
+// updateSale は販売を進め、進んだかどうかとともに返す。結果はすべての依頼元に届くため、知らないIDは無視する。
+func (s *Service) updateSale(ctx context.Context, tx Tx, id domain.SaleID, change func(*domain.Sale) (bool, error)) (domain.Sale, bool, error) {
+	sale, err := tx.LockSale(ctx, id)
+	if errors.Is(err, domain.ErrSaleNotFound) {
+		return sale, false, nil
+	}
+	if err != nil {
+		return sale, false, err
 	}
 	changed, err := change(&sale)
 	if err != nil {
-		return false, fmt.Errorf("sale %s is %s: %w", id, sale.Status, err)
+		return sale, false, fmt.Errorf("sale %s is %s: %w", id, sale.Status, err)
 	}
 	if !changed {
-		return false, nil
+		return sale, false, nil
 	}
-	return true, s.saveAndRequestSale(ctx, tx, sale)
+	return sale, true, s.saveAndRequestSale(ctx, tx, sale)
 }
 
 // goodsIssued は、商品を出庫できた販売の代金を依頼し、これで終わる陳列があれば終える。
@@ -232,21 +325,21 @@ func (s *Service) goodsIssued(ctx context.Context, tx Tx, data reservedIssueData
 	if err != nil {
 		return err
 	}
-	if changed, err := s.updateSale(ctx, tx, data.IssueID, (*domain.Sale).Issued); err != nil || !changed {
+	if _, changed, err := s.updateSale(ctx, tx, data.IssueID, (*domain.Sale).Issued); err != nil || !changed {
 		return err
 	}
-	issuing, err := tx.HasIssuingSale(ctx, display.ID)
+	pending, err := tx.HasPendingSale(ctx, display.ID)
 	if err != nil {
 		return err
 	}
-	closed := display.CloseIfSoldOut(issuing)
+	closed := display.CloseIfSoldOut(pending)
 	if !closed && display.Status != domain.DisplayWithdrawing {
 		return nil
 	}
 	if err := s.saveAndRequestDisplay(ctx, tx, display); err != nil || !closed {
 		return err
 	}
-	return s.announceShop(ctx, tx, display.Shop)
+	return s.announceShop(ctx, tx, display.Shop, 0)
 }
 
 func (s *Service) saveAndRequestShop(ctx context.Context, tx Tx, shop domain.Shop) error {
@@ -275,9 +368,9 @@ func (s *Service) requestForShop(ctx context.Context, tx Tx, shop domain.Shop) e
 	switch shop.Status {
 	case domain.ShopPending:
 		return s.request(ctx, tx, "wallet.hold_requested.v1", string(shop.ID),
-			holdRequestedData{shop.ID, shop.Owner, payeeData{"operator"}, shop.Price, "shop_installation"})
+			holdRequestedData{HoldID: string(shop.ID), PayerID: shop.Owner, Payee: payeeData{Kind: "operator"}, Amount: shop.Price, Purpose: "shop_installation"})
 	case domain.ShopPaying:
-		return s.request(ctx, tx, "wallet.settlement_requested.v1", string(shop.ID), holdData{shop.ID})
+		return s.request(ctx, tx, "wallet.settlement_requested.v1", string(shop.ID), holdData{string(shop.ID)})
 	}
 	return nil
 }
@@ -289,8 +382,8 @@ func (s *Service) requestForDisplay(ctx context.Context, tx Tx, d domain.Display
 		return s.request(ctx, tx, "inventory.reservation_requested.v1", string(d.ID),
 			reservationRequestedData{d.ID, d.Player, d.Item, d.Quantity})
 	case domain.DisplayWithdrawing:
-		// 出庫待ちの販売の分まで解除しないよう、すべて終わってから依頼する
-		if issuing, err := tx.HasIssuingSale(ctx, d.ID); err != nil || issuing {
+		// 途中の販売の分まで解除しないよう、すべて終わってから依頼する
+		if pending, err := tx.HasPendingSale(ctx, d.ID); err != nil || pending {
 			return err
 		}
 		return s.request(ctx, tx, "inventory.release_requested.v1", string(d.ID), reservationData{d.ID})
@@ -298,15 +391,17 @@ func (s *Service) requestForDisplay(ctx context.Context, tx Tx, d domain.Display
 	return nil
 }
 
-// requestForSale は、販売の状態に応じて、Inventoryに出庫を、Walletに支払いを依頼する。
+// requestForSale は、販売の状態に応じて、Walletに代金の確保と支払いを、Inventoryに出庫を依頼する。
 func (s *Service) requestForSale(ctx context.Context, tx Tx, sale domain.Sale) error {
 	switch sale.Status {
+	case domain.SaleHolding:
+		return s.request(ctx, tx, "wallet.hold_requested.v1", string(sale.ID),
+			holdRequestedData{HoldID: string(sale.ID), Payer: &payerData{"residents"}, Payee: payeeData{"player", sale.Player}, Amount: sale.Total, Purpose: "shop_sale"})
 	case domain.SaleIssuing:
 		return s.request(ctx, tx, "inventory.reserved_issue_requested.v1", string(sale.Display),
 			reservedIssueRequestedData{sale.ID, sale.Display, sale.Quantity})
 	case domain.SalePaying:
-		return s.request(ctx, tx, "wallet.payout_requested.v1", string(sale.ID),
-			payoutRequestedData{sale.ID, sale.Player, sale.Total, "shop_sale"})
+		return s.request(ctx, tx, "wallet.settlement_requested.v1", string(sale.ID), holdData{string(sale.ID)})
 	}
 	return nil
 }

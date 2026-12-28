@@ -35,7 +35,7 @@ export function ParcelPanel({ town, now, parcel, onSelect, actions }: Props) {
             </section>
             <section>
               <h3>店舗</h3>
-              <ShopPanel town={town} now={now} parcel={parcel} actions={actions} />
+              <ShopPanel town={town} parcel={parcel} actions={actions} />
             </section>
           </div>
         )}

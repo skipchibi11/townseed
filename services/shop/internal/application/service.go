@@ -28,7 +28,7 @@ type Store interface {
 	ListShops(ctx context.Context, player domain.PlayerID) ([]ShopState, error)
 }
 
-// Tx のうち陳列と販売の両方をロックする処理は、待ち合わないように、必ず陳列を先にロックする。
+// Tx の処理は、互いに待ち合わないように、必ず陳列、販売、買い物、店舗の順にロックする。
 type Tx interface {
 	MarkProcessed(ctx context.Context, eventID string) (bool, error)
 	// SaveParcel は、保存済みの版より新しい場合だけ区画の複製を更新する。
@@ -54,17 +54,24 @@ type Tx interface {
 	FindDisplayByKey(ctx context.Context, player domain.PlayerID, key string) (domain.Display, error)
 	// LockDisplay は陳列をロックして返す。なければErrDisplayNotFoundを返す。
 	LockDisplay(ctx context.Context, id domain.DisplayID) (domain.Display, error)
-	// LockVisitableDisplays は、販売中で残りがあり、todayの客がまだ来ていない陳列を返す。
-	LockVisitableDisplays(ctx context.Context, today int64, limit int) ([]domain.Display, error)
+	// LockDisplayOfSale は、販売した陳列をロックして返す。販売がなければErrDisplayNotFoundを返す。
+	LockDisplayOfSale(ctx context.Context, id domain.SaleID) (domain.Display, error)
+	// LockCheapestDisplays は、販売中で残りのある陳列を、安い順、同じ価格なら先に並べた順に返す。
+	LockCheapestDisplays(ctx context.Context, item domain.ItemID, limit int64) ([]domain.Display, error)
 	// LockStalledDisplays は、最後の依頼がbefore以前で、Inventoryの結果を待っている陳列を返す。
-	// 出庫待ちの販売がある取り下げは、まだ解除を依頼していないため含めない。
+	// 途中の販売がある取り下げは、まだ解除を依頼していないため含めない。
 	LockStalledDisplays(ctx context.Context, before time.Time, limit int) ([]domain.Display, error)
 	AddDisplay(ctx context.Context, display domain.Display, key string, requestedAt time.Time) error
-	// SaveDisplay は状態、残り、客が来た日付と、最後に依頼した時刻を保存する。
+	// SaveDisplay は状態、残りと、最後に依頼した時刻を保存する。
 	SaveDisplay(ctx context.Context, display domain.Display, requestedAt time.Time) error
 
-	// HasIssuingSale は、陳列に出庫待ちの販売があるかを返す。
-	HasIssuingSale(ctx context.Context, display domain.DisplayID) (bool, error)
+	// AddPurchase は、住民の買い物を記録する。すでにあればfalseを返す。
+	AddPurchase(ctx context.Context, id domain.PurchaseID) (bool, error)
+	// DecidePurchase は、買い物をロックし、すべての販売で代金の確保の結果が出ていれば、買えた数を保存して返す。
+	// 結果を待つ販売があればfalseを返す。
+	DecidePurchase(ctx context.Context, id domain.PurchaseID) (bought int64, decided bool, err error)
+	// HasPendingSale は、陳列に代金の確保待ちか出庫待ちの販売があるかを返す。
+	HasPendingSale(ctx context.Context, display domain.DisplayID) (bool, error)
 	// LockSale は販売をロックして返す。なければErrSaleNotFoundを返す。
 	LockSale(ctx context.Context, id domain.SaleID) (domain.Sale, error)
 	// LockStalledSales は、最後の依頼がbefore以前で、結果を待っている販売を返す。
@@ -89,7 +96,7 @@ type ShopView struct {
 	Shop    domain.ShopID   `json:"shopId"`
 	Parcel  domain.ParcelID `json:"parcelId"`
 	Stocked bool            `json:"stocked"`
-	Visits  int64           `json:"visits"` // 街の客が買い物に来た回数の合計
+	Visits  int64           `json:"visits"` // 住民が買い物に来た回数の合計
 	Version int64           `json:"version"`
 }
 
@@ -199,36 +206,6 @@ func (s *Service) WithdrawDisplay(ctx context.Context, player domain.PlayerID, i
 		return s.saveAndRequestDisplay(ctx, tx, display)
 	})
 	return display, err
-}
-
-// ReceiveVisitors は、日付が変わった棚の商品を街の客に売り、その件数を返す。
-// 停止中に過ぎた日の分も、次に呼ばれたときにまとめて処理する。
-func (s *Service) ReceiveVisitors(ctx context.Context) (int, error) {
-	today := s.today()
-	return s.inBatches(ctx, func(tx Tx) (int, error) {
-		displays, err := tx.LockVisitableDisplays(ctx, today, batchLimit)
-		if err != nil {
-			return 0, err
-		}
-		visits := map[domain.ShopID]int64{}
-		for _, display := range displays {
-			visits[display.Shop]++
-			sale, err := display.Visit(domain.SaleID(uuid.NewV7().String()), today)
-			if err != nil {
-				return 0, err
-			}
-			if err := tx.SaveDisplay(ctx, display, s.now()); err != nil {
-				return 0, err
-			}
-			if err := tx.AddSale(ctx, sale, s.now()); err != nil {
-				return 0, err
-			}
-			if err := s.requestForSale(ctx, tx, sale); err != nil {
-				return 0, err
-			}
-		}
-		return len(displays), s.announceShops(ctx, tx, visits)
-	})
 }
 
 // inBatches は、fnが上限の件数を処理しなくなるまで、別のトランザクションで繰り返す。

@@ -1,6 +1,6 @@
 # ADR 0013: 人口と需要をPopulation、道と全員に見せる設備をTownに分ける
 
-- 状態: 承認（2026-12-28）、道と歩く住民、Townの設備の表示（[ADR 0014](0014-town-scenery.md)）、Populationの人口と需要を実装済み
+- 状態: 承認（2026-12-28）、道と歩く住民、Townの設備の表示（[ADR 0014](0014-town-scenery.md)）、Populationの人口と需要、住民の買い物（[ADR 0016](0016-residents-purchases.md)）を実装済み
 
 ## 背景
 

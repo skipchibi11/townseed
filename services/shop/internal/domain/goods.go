@@ -4,7 +4,7 @@ import "slices"
 
 type ItemID string
 
-// Goods は、棚に並べられる加工品。BasePriceは街の客が払う上限の価格。
+// Goods は、棚に並べられる加工品。BasePriceは住民が払う上限の価格。
 type Goods struct {
 	Item      ItemID
 	BasePrice Money

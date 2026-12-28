@@ -41,7 +41,7 @@ beforeEach(() => {
         ],
       },
     }),
-    "GET /api/shop/v1/shops": () => ({ body: { gameTime: { seconds: 0, rate: 24 }, price: 200, shelves: 3, dailyDemand: 5, shops: [] } }),
+    "GET /api/shop/v1/shops": () => ({ body: { gameTime: { seconds: 0, rate: 24 }, price: 200, shelves: 3, shops: [] } }),
     "GET /api/shop/v1/goods": () => ({ body: { goods: [{ item: "flour", basePrice: 22 }, { item: "bread", basePrice: 40 }] } }),
     "GET /api/town/v1/scenery": () => ({ body: { fields: [], workshops: [], shops: [] } }),
     "GET /api/population/v1/population": () => ({
@@ -312,7 +312,7 @@ const display = { id: "d", shopId: "s", shelf: 1, item: "bread", unitPrice: 38, 
 async function openShop(first: object | null) {
   let current = first;
   routes["GET /api/shop/v1/shops"] = () => ({
-    body: { gameTime: { seconds: 0, rate: 24 }, price: 200, shelves: 3, dailyDemand: 5, shops: current ? [current] : [] },
+    body: { gameTime: { seconds: 0, rate: 24 }, price: 200, shelves: 3, shops: current ? [current] : [] },
   });
   await openWorkshop(null);
   return (next: object) => {
@@ -331,7 +331,7 @@ test("店舗を設置する", async () => {
   fireEvent.click(button("200シードで店舗を設置する"));
 
   expect(await screen.findByRole("button", { name: "棚3に並べる" })).toBeTruthy(); // 支払いの完了を待たずに使える
-  expect(screen.getByText(/棚ごとに5個まで買います。次は約1時間後です/)).toBeTruthy();
+  expect(screen.getByText(/街全体で安い棚から順に買います/)).toBeTruthy();
 });
 
 test("基準価格と在庫の範囲で、空いた棚に並べる", async () => {
@@ -501,7 +501,7 @@ test("使える店舗だけを、場所と売れた数とともに地図へ渡�
   });
   routes["GET /api/shop/v1/shops"] = () => ({
     body: {
-      gameTime: { seconds: 0, rate: 24 }, price: 200, shelves: 3, dailyDemand: 5,
+      gameTime: { seconds: 0, rate: 24 }, price: 200, shelves: 3,
       shops: [{ ...shop, id: "open", parcelId: "a", status: "ready", displays: [display] }, { ...shop, id: "waiting", parcelId: "b", status: "pending", displays: [] }],
     },
   });

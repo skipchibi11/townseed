@@ -151,14 +151,14 @@ func TestProduction(t *testing.T) {
 	eventually(t, "bread listed", func() bool { return listing(t, token, id)["status"] == "open" })
 
 	sold := placeDisplay(t, token, installShop(t, token, parcel), 1, "bread", 40, 2)
-	eventually(t, "bread sold to visitors", func() bool { return display(t, token, sold)["status"] == "sold_out" })
+	eventually(t, "bread sold to residents", func() bool { return display(t, token, sold)["status"] == "sold_out" })
 	eventually(t, "proceeds received", func() bool { return account(t, token)["balance"] == 180.0 })
 	if n := stocks(t, token)["bread"]; n != 1 {
 		t.Fatalf("bread = %v, want 1", n)
 	}
 }
 
-// 販売中にShopが止まって日付が変わっても、復旧後に過ぎた分が1回だけ売れる。
+// 住民は安い棚から買う。販売中にShopが止まって日付が変わっても、復旧後に過ぎた分が1回だけ売れる。
 // 売れた数と代金は、在庫、残高、台帳に一致する。
 // Shopを使うTestProductionと重ならないよう、t.Parallelを付けない。
 func TestShop(t *testing.T) {
@@ -169,13 +169,12 @@ func TestShop(t *testing.T) {
 	id := installShop(t, token, buyBusinessParcel(t, token, 3))
 
 	// 製造を待たずに、多くのパンを在庫に入れる
-	receive(t, name, token, "bread", 1030)
+	receive(t, name, token, "bread", 1006)
 
 	expect(t, 403, other, "POST", shop+"/v1/shops/"+id+"/displays", object{"shelf": 1, "item": "bread", "unitPrice": 1, "quantity": 1}, "Idempotency-Key", uuid.New().String())
-	small, large := placeDisplay(t, token, id, 1, "bread", 40, 30), placeDisplay(t, token, id, 2, "bread", 10, 1000)
-	eventually(t, "displays open", func() bool {
-		return display(t, token, small)["status"] == "open" && display(t, token, large)["status"] == "open"
-	})
+	cheap := placeDisplay(t, token, id, 1, "bread", 10, 6)
+	eventually(t, "cheap display open", func() bool { return display(t, token, cheap)["status"] == "open" })
+	expensive := placeDisplay(t, token, id, 2, "bread", 40, 1000)
 	if _, err := compose("kill", "shop"); err != nil {
 		t.Fatal(err)
 	}
@@ -183,15 +182,24 @@ func TestShop(t *testing.T) {
 	if _, err := compose("up", "--detach", "--wait", "--no-build", "--no-deps", "shop"); err != nil {
 		t.Fatal(err)
 	}
-	eventually(t, "small display sold out", func() bool { return display(t, token, small)["status"] == "sold_out" })
-	// 日付の境目をまたいで並ぶと、売れ始める日が1日ずれることがある
-	eventually(t, "large display sold for the same days", func() bool { return display(t, token, large)["remaining"].(float64) <= 970 })
-	expect(t, 403, other, "POST", shop+"/v1/displays/"+large+"/withdrawal", nil)
-	expect(t, 202, token, "POST", shop+"/v1/displays/"+large+"/withdrawal", nil)
-	eventually(t, "large display withdrawn", func() bool { return display(t, token, large)["status"] == "withdrawn" })
+	eventually(t, "expensive display starts to sell", func() bool {
+		d, c := display(t, token, expensive), display(t, token, cheap)
+		if d == nil || c == nil {
+			return false
+		}
+		if d["remaining"] != 1000.0 && c["remaining"] != 0.0 {
+			t.Fatalf("sold from the expensive shelf first: %v, %v", c, d)
+		}
+		return d["remaining"].(float64) < 1000
+	})
+	expect(t, 403, other, "POST", shop+"/v1/displays/"+expensive+"/withdrawal", nil)
+	expect(t, 202, token, "POST", shop+"/v1/displays/"+expensive+"/withdrawal", nil)
+	eventually(t, "both displays closed", func() bool {
+		return display(t, token, expensive)["status"] == "withdrawn" && display(t, token, cheap)["status"] == "sold_out"
+	})
 
-	remaining := display(t, token, large)["remaining"].(float64)
-	revenue := 30*40 + (1000-remaining)*10
+	remaining := display(t, token, expensive)["remaining"].(float64)
+	revenue := 6*10 + (1000-remaining)*40
 	eventually(t, "proceeds match the sales", func() bool { return account(t, token)["balance"] == 300+revenue })
 	// 二重に売れる場合に備え、次の日が過ぎるのを待ってから確認する
 	time.Sleep(2 * time.Second)
@@ -335,48 +343,58 @@ func TestFacilityRecovery(t *testing.T) {
 		}
 	}
 
-	// Walletの停止中: 出庫が済んだ販売が、支払いを待つ
-	shown := placeDisplay(t, baker, shopID, 1, "bread", 40, 100)
+	// saleIs は、終わっていない販売が、すべて指定した状態の1件以上になったかを返す。
+	saleIs := func(status string) bool {
+		t.Helper()
+		got, err := psql("shop", "SELECT coalesce(string_agg(DISTINCT status, ','), '') FROM sales WHERE status NOT IN ('completed', 'cancelled')")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return got == status
+	}
+	const bread = 100.0
+	shown := placeDisplay(t, baker, shopID, 1, "bread", 40, bread)
 	eventually(t, "display open", func() bool { return display(t, baker, shown)["status"] == "open" })
-	run("kill", "wallet")
-	before := stocks(t, baker)["bread"]
-	eventually(t, "goods issued without payment", func() bool { return stocks(t, baker)["bread"] < before })
 
-	// Inventoryの停止中: 製造の完成品の入庫、別の製造の材料の出庫、次の日の販売の出庫を待つ
+	// Inventoryの停止中: 製造の完成品の入庫、別の製造の材料の出庫、代金を確保した販売の出庫を待つ
 	flour := startRun(t, miller, workshops[0], "flour", 3) // ゲーム内の3日
 	eventually(t, "flour started", func() bool { return status(t, miller, production+"/v1/runs/"+flour) == "in_progress" })
 	run("kill", "inventory")
-	remaining := display(t, baker, shown)["remaining"].(float64)
 	soup := startRun(t, baker, workshops[1], "vegetable_soup", 1)
 	eventually(t, "flour waiting for storage", func() bool { return status(t, miller, production+"/v1/runs/"+flour) == "storing" })
-	eventually(t, "sale waiting for goods", func() bool { return display(t, baker, shown)["remaining"].(float64) < remaining })
+	eventually(t, "sale waiting for goods", func() bool { return saleIs("issuing") })
+	// Walletの停止中: 次の販売が、住民の代金の確保を待つ
+	run("kill", "wallet")
+	eventually(t, "sale waiting for the residents' funds", func() bool { return saleIs("holding,issuing") })
 
 	// 依頼がOutboxからPub/Subへ送られるのを待ってから落とす。Emulatorは保存しないため、依頼は失われる
 	time.Sleep(2 * time.Second)
 	if got := status(t, baker, production+"/v1/runs/"+soup); got != "awaiting_materials" {
 		t.Fatalf("soup before the crash = %v", got)
 	}
-	if got := display(t, baker, shown)["remaining"].(float64); got == 0 {
-		t.Fatal("everything was sold before the crash")
-	}
-	run("kill", "production", "shop", "pubsub")
+	before := display(t, baker, shown)["remaining"].(float64)
+	run("kill", "production", "shop", "population", "pubsub")
 	run("up", "--detach", "--wait", "--no-build")
 
 	const limit = 90 * time.Second // 30秒待ってからの再送を含む
 	within(t, limit, "flour completed", func() bool { return status(t, miller, production+"/v1/runs/"+flour) == "completed" })
 	within(t, limit, "soup completed", func() bool { return status(t, baker, production+"/v1/runs/"+soup) == "completed" })
-	within(t, limit, "bread sold out", func() bool { return display(t, baker, shown)["status"] == "sold_out" })
-	within(t, limit, "proceeds received", func() bool { return account(t, baker)["balance"] == 4100.0 })
+	within(t, limit, "residents shop again", func() bool { return display(t, baker, shown)["remaining"].(float64) < before })
+	expect(t, 202, baker, "POST", shop+"/v1/displays/"+shown+"/withdrawal", nil)
+	within(t, limit, "display withdrawn", func() bool { return display(t, baker, shown)["status"] == "withdrawn" })
+	remaining := display(t, baker, shown)["remaining"].(float64)
+	revenue := (bread - remaining) * 40
+	within(t, limit, "proceeds received", func() bool { return account(t, baker)["balance"] == 100+revenue })
 
 	// 再送が二重に処理される場合に備え、届くはずの時間を待ってから確認する
 	time.Sleep(time.Second)
-	if a, b := account(t, miller), account(t, baker); a["balance"] != 300.0 || b["balance"] != 4100.0 || a["held"] != 0.0 || b["held"] != 0.0 {
+	if a, b := account(t, miller), account(t, baker); a["balance"] != 300.0 || b["balance"] != 100+revenue || a["held"] != 0.0 || b["held"] != 0.0 {
 		t.Fatalf("after recovery: miller %v, baker %v", a, b)
 	}
 	if got := stocks(t, miller); got["wheat"] != 0 || got["flour"] != 9 {
 		t.Errorf("miller after recovery: %v", got)
 	}
-	if got := stocks(t, baker); got["potato"] != 0 || got["carrot"] != 0 || got["vegetable_soup"] != 2 || got["bread"] != 0 {
+	if got := stocks(t, baker); got["potato"] != 0 || got["carrot"] != 0 || got["vegetable_soup"] != 2 || got["bread"] != remaining {
 		t.Errorf("baker after recovery: %v", got)
 	}
 }
