@@ -5,6 +5,7 @@ import { HistoryPanel } from "./HistoryPanel";
 import { MarketPanel } from "./MarketPanel";
 import { ParcelPanel } from "./ParcelPanel";
 import { type Tile, TownMap } from "./TownMap";
+import type { MapShop } from "./residents";
 import { useTown } from "./useTown";
 
 type Props = { api: Api; player: Player; onLogout: () => void };
@@ -49,6 +50,16 @@ export function TownView({ api, player, onLogout }: Props) {
     });
   }, [parcels, looks, facilities]);
 
+  // 店舗が見つからない間は、出入りする住民を描かないだけにする
+  const sales = JSON.stringify(
+    (town?.retail?.shops ?? []).flatMap(({ id, parcelId, status, displays }) => {
+      const parcel = town?.parcels.find((p) => p.id === parcelId);
+      if (!parcel || (status !== "paying" && status !== "ready")) return [];
+      return [{ id, x: parcel.x, y: parcel.y, sold: Object.fromEntries(displays.map((d) => [d.id, d.quantity - d.remaining])) }];
+    }),
+  );
+  const shops = useMemo(() => JSON.parse(sales) as MapShop[], [sales]);
+
   if (!town) return <p role="status">{offline ? "サーバーに接続できません。再接続しています" : "街を読み込んでいます"}</p>;
 
   const parcel = town.parcels.find((p) => p.id === selected) ?? town.parcels.find((p) => p.ownership === "mine");
@@ -70,7 +81,7 @@ export function TownView({ api, player, onLogout }: Props) {
         <span className="player">{player.displayName}</span>
         <button type="button" onClick={onLogout}>ログアウト</button>
       </header>
-      <TownMap tiles={tiles} selected={parcel?.id ?? null} onSelect={select} />
+      <TownMap tiles={tiles} shops={shops} selected={parcel?.id ?? null} onSelect={select} />
       <aside>
         <nav aria-label="表示の切り替え">
           {(Object.keys(panels) as Panel[]).map((key) => (

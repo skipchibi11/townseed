@@ -1,7 +1,7 @@
 import { expect, test } from "vitest";
 import type { CropId } from "./api";
 import { cropNames, type Facilities } from "./game";
-import { ART_H, type Dots, paintBusiness, paintTile, TILE_W, tileVariant } from "./tileArt";
+import { ART_H, type Dots, paintBusiness, paintGround, paintLamp, paintRail, paintRoad, paintTile, TILE_W, tileVariant } from "./tileArt";
 
 type Look = Parameters<typeof paintTile>[1];
 
@@ -42,6 +42,17 @@ test("商工業地は、設備の組み合わせと状態ごとに絵が異な�
     ),
   );
   expect(new Set([...arts, paint("owned")]).size).toBe(10);
+});
+
+test("道、橋、街灯の絵は、枠からはみ出さない", () => {
+  for (const kind of ["column", "row", "crossing", "bridge"] as const) {
+    for (let variant = 0; variant < 16; variant++) record(`${kind} ${variant}`, (dots) => paintRoad(dots, kind, variant));
+  }
+  record("grass", (dots) => paintGround(dots, false));
+  record("water", (dots) => paintGround(dots, true));
+  record("lamp", paintLamp);
+  record("back", (dots) => paintRail(dots, "back"));
+  record("front", (dots) => paintRail(dots, "front"));
 });
 
 test("絵の種類は座標だけで決まる", () => {

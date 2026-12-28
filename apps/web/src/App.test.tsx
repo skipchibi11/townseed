@@ -1,12 +1,17 @@
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { App } from "./App";
+import type { MapShop } from "./residents";
 import type { Tile } from "./TownMap";
 
 // Phaserは描画環境が必要なため、地図はブラウザでの確認に任せる
 vi.mock("./TownMap", () => ({
-  TownMap: ({ tiles, onSelect }: { tiles: Tile[]; onSelect: (id: string) => void }) =>
-    tiles.map((tile) => <button key={tile.id} type="button" onClick={() => onSelect(tile.id)}>{`地図 ${tile.id} ${tile.look}`}</button>),
+  TownMap: ({ tiles, shops, onSelect }: { tiles: Tile[]; shops: MapShop[]; onSelect: (id: string) => void }) => (
+    <>
+      {tiles.map((tile) => <button key={tile.id} type="button" onClick={() => onSelect(tile.id)}>{`地図 ${tile.id} ${tile.look}`}</button>)}
+      <output>{JSON.stringify(shops)}</output>
+    </>
+  ),
 }));
 
 type Handler = (init: RequestInit) => { status?: number; body: unknown };
@@ -447,4 +452,21 @@ test("取引履歴の続きを読み込む", async () => {
   expect(await screen.findByText("+1,000シード")).toBeTruthy();
   expect(screen.getByText("-500シード")).toBeTruthy();
   expect(screen.queryByRole("button", { name: "さらに表示" })).toBeNull();
+});
+
+test("使える店舗だけを、場所と売れた数とともに地図へ渡す", async () => {
+  const shop = { price: 200, cancelReason: null };
+  const display = { id: "d", shelf: 1, item: "bread", unitPrice: 40, quantity: 12, remaining: 7, status: "open", rejectReason: null };
+  routes["GET /api/land/v1/parcels"] = () => ({
+    body: { parcels: [{ ...land, id: "a", x: 9, ownership: "mine", use: "business" }, { ...land, id: "b", x: 10, ownership: "mine", use: "business" }] },
+  });
+  routes["GET /api/shop/v1/shops"] = () => ({
+    body: {
+      gameTime: { seconds: 0, rate: 24 }, price: 200, shelves: 3, dailyDemand: 5,
+      shops: [{ ...shop, id: "open", parcelId: "a", status: "ready", displays: [display] }, { ...shop, id: "waiting", parcelId: "b", status: "pending", displays: [] }],
+    },
+  });
+  await openTown();
+
+  expect(JSON.parse(document.querySelector("output")!.textContent!)).toEqual([{ id: "open", x: 9, y: 0, sold: { d: 5 } }]);
 });

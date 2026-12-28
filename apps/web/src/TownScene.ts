@@ -1,17 +1,31 @@
 import * as Phaser from "phaser";
 import type { TileLook } from "./game";
 import type { Tile } from "./TownMap";
-import { ART_H, type Dots, flowersOnly, paintArrow, paintBusiness, paintMarker, paintTile, TILE_H, TILE_TOP, TILE_W, tileVariant } from "./tileArt";
+import { lookCount, paintResident, type Pose, RESIDENT_H, RESIDENT_W } from "./residentArt";
+import { type MapShop, type Resident, Residents } from "./residents";
+import { type Point, roadTiles, toView } from "./streets";
+import {
+  ART_H, type Dots, flowersOnly, paintArrow, paintBusiness, paintGround, paintLamp, paintMarker, paintRail, paintRoad, paintTile,
+  TILE_H, TILE_TOP, TILE_W, tileVariant,
+} from "./tileArt";
 
 // ドットの大きさをそろえるため、等倍以上は整数倍だけにする。0.5は狭い画面で街全体を見るため
 const ZOOMS = [0.5, 1, 2, 3, 4, 6, 9];
 const INITIAL_ZOOM = ZOOMS.indexOf(3);
 const DRAG_THRESHOLD = 8;
 const WHEEL_STEP = 80;
+const GROUND = -1000; // 地面は、すべての物と人より先に描く
+// 人口はまだ決まらないため、最初の人口と同じ人数にする（docs/requirements.md のPhase 4の仕様）
+const RESIDENTS = 20;
+const MAX_STEP_MS = 100; // 画面を離れていた間の分を、まとめて動かさない
 const scenery = new Set<TileLook>(["grass", "sale", "water", "other"]); // 自分の区画ではないマス
 
 export class TownScene extends Phaser.Scene {
   private sprites = new Map<string, Phaser.GameObjects.Image>();
+  private readonly residents = new Residents(RESIDENTS);
+  private walkers: Phaser.GameObjects.Image[] = [];
+  private walked = 0;
+  private still = false;
   private marker!: Phaser.GameObjects.Container;
   private arrow!: Phaser.GameObjects.Container;
   private zoomIndex = INITIAL_ZOOM;
@@ -35,9 +49,14 @@ export class TownScene extends Phaser.Scene {
     const arrow = this.add.image(0, 0, this.texture("arrow", 10, 10, paintArrow));
     this.arrow = this.add.container(0, 0, arrow);
     this.marker = this.add.container(0, 0, [corners, this.arrow]).setDepth(10_000).setVisible(false);
-    if (!window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+    this.still = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    if (!this.still) {
       this.tweens.add({ targets: arrow, y: -4, duration: 500, ease: "Sine.easeInOut", yoyo: true, repeat: -1 });
     }
+
+    this.drawRoads();
+    this.walkers = this.residents.all.map((r) => this.add.image(0, 0, this.residentTexture(r, 0)).setOrigin(0.5, (RESIDENT_H - 1) / RESIDENT_H));
+    this.drawResidents();
 
     this.input.on("pointerdown", () => {
       this.pressed = true;
@@ -59,16 +78,27 @@ export class TownScene extends Phaser.Scene {
     this.onReady(this);
   }
 
-  show(tiles: Tile[], selected: string | null) {
+  update(_time: number, delta: number) {
+    if (this.still) return;
+    const elapsed = Math.min(delta, MAX_STEP_MS);
+    this.walked += elapsed;
+    this.residents.step(elapsed / 1000);
+    this.drawResidents();
+  }
+
+  show(tiles: Tile[], selected: string | null, shops: MapShop[]) {
+    this.residents.setShops(shops);
     this.marker.setVisible(false);
     const mine = new Set(tiles.filter(({ look }) => !scenery.has(look)).map(({ x, y }) => `${x},${y}`));
     for (const tile of tiles) {
-      const x = (tile.x - tile.y) * (TILE_W / 2);
-      const y = (tile.x + tile.y) * (TILE_H / 2);
+      const view = toView(tile.x, tile.y);
+      const { x, y } = place(view);
       const texture = this.tileTexture(tile, mine);
       let sprite = this.sprites.get(tile.id);
       if (!sprite) {
-        sprite = this.add.image(x, y, texture).setOrigin(0.5, TILE_TOP / ART_H).setDepth(tile.x + tile.y);
+        const water = tile.look === "water";
+        this.addTile(view, this.texture(`ground-${water}`, TILE_W, ART_H, (dots) => paintGround(dots, water)), GROUND);
+        sprite = this.addTile(view, texture);
         const middle = TILE_TOP + TILE_H / 2;
         const diamond = new Phaser.Geom.Polygon([TILE_W / 2, TILE_TOP, TILE_W, middle, TILE_W / 2, TILE_TOP + TILE_H, 0, middle]);
         sprite.setInteractive({ hitArea: diamond, hitAreaCallback: Phaser.Geom.Polygon.Contains, useHandCursor: true });
@@ -87,6 +117,42 @@ export class TownScene extends Phaser.Scene {
     }
     if (selected !== this.selected && this.marker.visible) this.reveal(this.selected === null);
     this.selected = selected;
+  }
+
+  private addTile(view: Point, texture: string, depth = 0) {
+    const { x, y } = place(view);
+    return this.add.image(x, y, texture).setOrigin(0.5, TILE_TOP / ART_H).setDepth(depth + view.u + view.v);
+  }
+
+  private drawRoads() {
+    for (const { u, v, kind } of roadTiles) {
+      const variant = tileVariant(u, v);
+      this.addTile({ u, v }, this.texture(`road-${kind}-${variant}`, TILE_W, ART_H, (dots) => paintRoad(dots, kind, variant)), GROUND);
+      if (kind === "crossing" && variant % 2 === 0) this.addTile({ u, v }, this.texture("lamp", TILE_W, ART_H, paintLamp));
+      if (kind !== "bridge") continue;
+      this.addTile({ u, v }, this.texture("rail-back", TILE_W, ART_H, (dots) => paintRail(dots, "back")));
+      this.addTile({ u, v }, this.texture("rail-front", TILE_W, ART_H, (dots) => paintRail(dots, "front")), 0.9);
+    }
+  }
+
+  private drawResidents() {
+    this.residents.all.forEach((r, i) => {
+      const { x, y } = place(r.position);
+      const frame = this.still ? 0 : 1 + (Math.floor(this.walked / 180 + i) % 2);
+      // 同じマスの物より手前で、手前のマスの物より奥。同じマスでは、手前の人を後に描く
+      const depth = Math.floor(r.position.u) + Math.floor(r.position.v) + 0.4 + ((r.position.u % 1) + (r.position.v % 1)) / 5;
+      this.walkers[i]!
+        .setTexture(this.residentTexture(r, frame))
+        .setFlipX(r.heading.u - r.heading.v > 0)
+        .setPosition(Math.round(x), Math.round(y))
+        .setDepth(depth)
+        .setVisible(!r.inside);
+    });
+  }
+
+  private residentTexture({ id, heading, bag }: Resident, frame: number): string {
+    const pose: Pose = { look: id % lookCount, back: heading.u + heading.v < 0, frame, bag };
+    return this.texture(`resident-${Object.values(pose).join("-")}`, RESIDENT_W, RESIDENT_H, (dots) => paintResident(dots, pose));
   }
 
   /** 拡大率を1段階変える。focusがあれば、その位置を動かさずに拡大する。 */
@@ -155,6 +221,11 @@ export class TownScene extends Phaser.Scene {
     canvas.refresh();
     return key;
   }
+}
+
+/** 表示上のマスの位置を、画面の座標に変える。 */
+function place({ u, v }: Point) {
+  return { x: (u - v) * (TILE_W / 2), y: (u + v) * (TILE_H / 2) };
 }
 
 /** 地図を表示し、片付ける関数を返す。 */

@@ -1,5 +1,6 @@
 import { type Browser, expect, type Page } from "@playwright/test";
 import type { Parcel } from "../src/api";
+import { toView } from "../src/streets";
 import { TILE_H, TILE_W } from "../src/tileArt";
 
 /** 新しいプレイヤーとして参加し、街の画面を開く。 */
@@ -28,9 +29,11 @@ export async function selectParcelForSale(page: Page): Promise<Area> {
   const response = await page.waitForResponse((r) => r.url().endsWith("/api/land/v1/parcels") && r.ok());
   const { parcels } = (await response.json()) as { parcels: Parcel[] };
   const mine = parcels.find((p) => p.ownership === "mine")!;
+  const home = toView(mine.x, mine.y);
   const offsets = parcels
     .filter((p) => p.price !== null)
-    .map((p) => ({ x: ((p.x - mine.x - (p.y - mine.y)) * TILE_W) / 2, y: ((p.x - mine.x + (p.y - mine.y)) * TILE_H) / 2 }));
+    .map((p) => toView(p.x, p.y))
+    .map(({ u, v }) => ({ x: ((u - home.u - (v - home.v)) * TILE_W) / 2, y: ((u - home.u + (v - home.v)) * TILE_H) / 2 }));
   const nearest = offsets.sort((a, b) => Math.hypot(a.x, a.y) - Math.hypot(b.x, b.y))[0]!;
   const map = (await page.locator(".canvas").boundingBox())!;
   const x = map.x + map.width / 2 + nearest.x;

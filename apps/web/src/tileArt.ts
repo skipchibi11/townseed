@@ -1,5 +1,6 @@
 import type { CropId } from "./api";
 import type { Facilities, TileLook } from "./game";
+import type { RoadTile } from "./streets";
 
 // マスのドット絵。1ドットずつ塗るだけで、Phaserには依存しない。
 
@@ -204,10 +205,9 @@ export function flowersOnly(variant: number): number {
   return 6 + (variant % 4);
 }
 
+/** 地面の上の物。地面は、人が手前のマスに隠れないよう、paintGroundで別に描く。 */
 export function paintTile(c: Dots, look: Exclude<TileLook, "business">, crop: CropId | undefined, variant: number) {
-  const water = look === "water";
-  ground(c, water);
-  if (water) return paintWater(c, variant);
+  if (look === "water") return paintWater(c, variant);
   if (look === "grass") return paintMeadow(c, variant);
   if (look === "sale") {
     paintMeadow(c, variant);
@@ -232,9 +232,76 @@ export function paintTile(c: Dots, look: Exclude<TileLook, "business">, crop: Cr
   }
 }
 
+/** 道と橋の地面。variantで石の並びと草花を変える。 */
+export function paintRoad(c: Dots, kind: RoadTile["kind"], variant: number) {
+  const bridge = kind === "bridge";
+  paintGround(c, bridge);
+  if (bridge) paintWater(c, 15);
+  for (let row = 0; row < TILE_H; row++) {
+    for (let x = CX - halfWidth(row); x < CX + halfWidth(row); x++) {
+      // マスの中の位置（0〜1）。uは右下、vは左下へ進む
+      const u = ((x + 0.5 - CX) / CX + (row + 0.5) / (TILE_H / 2)) / 2;
+      const v = u - (x + 0.5 - CX) / CX;
+      const across = Math.min(kind === "column" ? 1 : Math.abs(v - 0.5), kind === "column" || kind === "crossing" ? Math.abs(u - 0.5) : 1);
+      if (across > 0.33) continue;
+      dot(c, bridge ? plank(u, across) : cobble(u, v, across, variant), x, TILE_TOP + row);
+    }
+  }
+  if (kind === "crossing") {
+    for (const [x, y, color] of [[7, 16, "#ffa6bf"], [56, 16, "#ffffff"], [32, 5, "#ffd95c"], [32, 27, "#ffa6bf"]] as const) flower(c, x, TILE_TOP + y - 1, color);
+  } else if (kind === "column" && variant % 3 === 0) {
+    flower(c, 13, TILE_TOP + 12, "#ffa6bf");
+    flower(c, 51, TILE_TOP + 18, "#ffd95c");
+  } else if (kind === "row" && variant % 3 === 0) {
+    flower(c, 21, TILE_TOP + 23, "#ffffff");
+    flower(c, 45, TILE_TOP + 8, "#ffa6bf");
+  }
+}
+
+function cobble(u: number, v: number, across: number, variant: number): string {
+  if (across > 0.29) return "#c9ab78";
+  const line = Math.floor(v * 6);
+  const along = u * 6 + (line % 2) / 2;
+  if ((v * 6) % 1 < 0.15 || along % 1 < 0.15) return "#dcc596";
+  return ["#f3e2bd", "#f9edd0", "#f3e2bd", "#f2d3b8", "#f3e2bd", "#eed9ae"][(line * 7 + Math.floor(along) * 3 + variant) % 6]!;
+}
+
+function plank(u: number, across: number): string {
+  if (across > 0.29) return "#8a5a3a";
+  return (u * 10) % 1 < 0.2 ? "#a8744a" : Math.floor(u * 10) % 3 === 0 ? "#dcae6b" : "#d3a26c";
+}
+
+/** 橋の欄干。人をはさめるよう、奥と手前を分けて描く。 */
+export function paintRail(c: Dots, side: "back" | "front") {
+  const v = side === "back" ? 0.18 : 0.82;
+  for (let i = 0; i < 32; i++) {
+    const u = i / 32;
+    const x = Math.round(CX + (u - v) * CX);
+    const y = TILE_TOP + Math.floor(((u + v) * TILE_H) / 2);
+    dot(c, "#fff3d6", x, y - 6, 1, 2);
+    dot(c, "#c9a678", x, y - 4);
+    if (i % 8 !== 3) continue;
+    dot(c, "#b08a5e", x - 1, y - 8, 3, 9);
+    dot(c, "#fffdf0", x - 1, y - 8, 2, 8);
+  }
+}
+
+/** 道の角に立つ街灯。 */
+export function paintLamp(c: Dots) {
+  const x = 50;
+  const y = TILE_TOP + 14;
+  disc(c, "#6fb552", x, y, 4, 1);
+  dot(c, "#4d5f57", x - 1, y - 21, 2, 21);
+  dot(c, "#7d9186", x - 1, y - 21, 1, 21);
+  dot(c, "#4d5f57", x - 4, y - 23, 8, 2);
+  dot(c, "#ffd95c", x - 3, y - 30, 6, 7);
+  dot(c, "#fff6c8", x - 2, y - 29, 2, 5);
+  dot(c, "#4d5f57", x - 4, y - 32, 8, 2);
+  dot(c, "#4d5f57", x - 1, y - 34, 2, 2);
+}
+
 /** 自分の商工業地。加工場は左、店舗は右に置き、空いている側は石畳のまま残す。 */
 export function paintBusiness(c: Dots, { workshop, shop }: Facilities) {
-  ground(c, false);
   for (let row = 2; row < TILE_H - 2; row++) {
     const half = halfWidth(row) - 4;
     dot(c, "#d8cdb8", CX - half, TILE_TOP + row, half * 2);
@@ -377,7 +444,7 @@ function halfWidth(row: number): number {
   return row < TILE_H / 2 ? (row + 1) * 2 : (TILE_H - row) * 2;
 }
 
-function ground(c: Dots, water: boolean) {
+export function paintGround(c: Dots, water: boolean) {
   const [top, light, lip, left, right] = water
     ? ["#6cc3e8", "#7ccdee", "#4fa6d3", "#4fa6d3", "#3d8dbd"]
     : ["#93d16a", "#9cd873", "#66ad4e", "#b98256", "#94623f"];
